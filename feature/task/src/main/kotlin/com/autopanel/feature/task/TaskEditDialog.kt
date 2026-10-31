@@ -36,13 +36,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.autopanel.core.model.TaskDraft
 import com.autopanel.core.model.TaskInfo
+import com.autopanel.core.model.TaskExtraSchedule
 import com.autopanel.core.model.TaskScheduleType
 import com.autopanel.core.model.toDraft
 import com.autopanel.core.ui.i18n.localizedText
+import com.autopanel.core.ui.i18n.localizedMessage
+import com.autopanel.core.ui.i18n.isEnglishUi
 
 @Composable
 fun TaskEditDialog(
     task: TaskInfo?,
+    error: String?,
     onDismiss: () -> Unit,
     onSubmit: (TaskDraft) -> Unit,
     onOpenScript: (String) -> Unit = {}
@@ -55,7 +59,7 @@ fun TaskEditDialog(
     val canSubmit = draft.name.isNotBlank() &&
         draft.command.isNotBlank() &&
         (draft.scheduleType != TaskScheduleType.NORMAL || draft.schedule.isNotBlank()) &&
-        draft.extraSchedules.none(String::isBlank) &&
+        draft.extraSchedules.none { it.schedule.isBlank() } &&
         !beforeHasTaskCommand &&
         !afterHasTaskCommand &&
         draft.logName.length <= 100
@@ -71,10 +75,16 @@ fun TaskEditDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(
-                if (task != null) localizedText("编辑任务", "Edit task")
-                else localizedText("新建任务", "New task")
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (task != null) localizedText("编辑任务", "Edit task")
+                    else localizedText("新建任务", "New task")
+                )
+                if (error != null) {
+                    Text(localizedMessage(error, isEnglishUi()), color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         },
         text = {
             Column(
@@ -145,10 +155,10 @@ fun TaskEditDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedTextField(
-                                value = schedule,
+                                value = schedule.schedule,
                                 onValueChange = { value ->
                                     draft = draft.copy(
-                                        extraSchedules = draft.extraSchedules.toMutableList().also { it[index] = value }
+                                        extraSchedules = draft.extraSchedules.toMutableList().also { it[index] = schedule.copy(schedule = value) }
                                     )
                                 },
                                 label = { Text(localizedText("附加定时规则", "Additional schedule")) },
@@ -166,7 +176,7 @@ fun TaskEditDialog(
                             }
                         }
                     }
-                    TextButton(onClick = { draft = draft.copy(extraSchedules = draft.extraSchedules + "") }) {
+                    TextButton(onClick = { draft = draft.copy(extraSchedules = draft.extraSchedules + TaskExtraSchedule("")) }) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Text(localizedText("新增定时规则", "Add schedule"))
                     }

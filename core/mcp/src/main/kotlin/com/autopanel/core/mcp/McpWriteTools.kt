@@ -8,6 +8,7 @@ import com.autopanel.core.domain.TaskRepository
 import com.autopanel.core.model.DependencyType
 import com.autopanel.core.model.ScriptFile
 import com.autopanel.core.model.TaskDraft
+import com.autopanel.core.model.TaskExtraSchedule
 import com.autopanel.core.model.TaskInfo
 import com.autopanel.core.model.TaskScheduleType
 import com.autopanel.core.model.toDraft
@@ -432,10 +433,12 @@ class UpdateTaskTool @Inject constructor(
         }
         val existing = findTask(repository, id).getOrElse { return unavailable() }
             ?: return McpToolOutcome.Failure("NOT_FOUND", "The task was not found")
+        if (hasUnsafeExtraScheduleChange(arguments, existing.toDraft())) return extraScheduleMetadataConflict()
         val draft = taskDraft(arguments, existing.toDraft()) ?: return invalidTask()
         return controlled(context, arguments, operationManager, definition, "task=${draft.name.take(140)}#$id") { operationId ->
             val latest = findTask(repository, id).getOrElse { return@controlled unavailable() }
                 ?: return@controlled McpToolOutcome.Failure("NOT_FOUND", "The task was not found")
+            if (hasUnsafeExtraScheduleChange(arguments, latest.toDraft())) return@controlled extraScheduleMetadataConflict()
             val latestDraft = taskDraft(arguments, latest.toDraft()) ?: return@controlled invalidTask()
             repository.updateTask(latestDraft).fold(
                 onSuccess = { taskMutationSuccess(operationId, id, latestDraft.name) },
@@ -656,7 +659,13 @@ private fun taskDraft(arguments: JsonObject, base: TaskDraft?): TaskDraft? {
     }
     val schedule = arguments.updatedText("schedule", base?.schedule).orEmpty().trim()
     val labels = arguments.updatedStrings("labels", base?.labels ?: emptyList()) ?: return null
-    val extraSchedules = arguments.updatedStrings("extra_schedules", base?.extraSchedules ?: emptyList()) ?: return null
+    val originalExtra = base?.extraSchedules.orEmpty()
+    val requestedExtra = arguments.updatedStrings("extra_schedules", originalExtra.map(TaskExtraSchedule::schedule)) ?: return null
+    val extraSchedules = if (requestedExtra == originalExtra.map(TaskExtraSchedule::schedule)) {
+        originalExtra
+    } else {
+        requestedExtra.map { TaskExtraSchedule(it) }
+    }
     val taskBefore = arguments.updatedText("task_before", base?.taskBefore).orEmpty()
     val taskAfter = arguments.updatedText("task_after", base?.taskAfter).orEmpty()
     val logName = arguments.updatedText("log_name", base?.logName).orEmpty()
@@ -667,7 +676,7 @@ private fun taskDraft(arguments: JsonObject, base: TaskDraft?): TaskDraft? {
     if (command.isEmpty() || command.length > MAX_TASK_COMMAND_LENGTH || '\u0000' in command) return null
     if (scheduleType == TaskScheduleType.NORMAL && (schedule.isEmpty() || schedule.length > MAX_SCHEDULE_LENGTH)) return null
     if (labels.size > MAX_TASK_LABELS || labels.any { it.isBlank() || it.length > MAX_TASK_LABEL_LENGTH }) return null
-    if (extraSchedules.size > MAX_EXTRA_SCHEDULES || extraSchedules.any { it.isBlank() || it.length > MAX_SCHEDULE_LENGTH }) return null
+    if (extraSchedules.size > MAX_EXTRA_SCHEDULES || extraSchedules.any { it.schedule.isBlank() || it.schedule.length > MAX_SCHEDULE_LENGTH }) return null
     if (taskBefore.length > MAX_TASK_HOOK_LENGTH || taskAfter.length > MAX_TASK_HOOK_LENGTH) return null
     if (TASK_COMMAND_PATTERN.containsMatchIn(taskBefore) || TASK_COMMAND_PATTERN.containsMatchIn(taskAfter)) return null
     if (logName.length > MAX_TASK_PATH_FIELD_LENGTH || workDir.length > MAX_TASK_PATH_FIELD_LENGTH) return null
@@ -687,6 +696,16 @@ private fun taskDraft(arguments: JsonObject, base: TaskDraft?): TaskDraft? {
         taskAfter = taskAfter
     )
 }
+
+private fun hasUnsafeExtraScheduleChange(arguments: JsonObject, base: TaskDraft): Boolean {
+    if (!arguments.containsKey("extra_schedules") || base.extraSchedules.none { it.extraFields.isNotEmpty() }) return false
+    val requested = arguments.updatedStrings("extra_schedules", emptyList()) ?: return false
+    return requested != base.extraSchedules.map(TaskExtraSchedule::schedule)
+}
+
+private fun extraScheduleMetadataConflict() = invalid(
+    "Cannot replace additional schedules through MCP while they contain extra fields; edit them in the app to preserve their metadata"
+)
 
 private fun controlledDefinition(
     name: String,

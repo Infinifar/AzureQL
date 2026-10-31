@@ -56,7 +56,7 @@
 
 ## 开始使用
 
-**系统要求：Android 12（API 31）及以上、青龙 2.23.0。** 当前版本仅面向青龙 2.23.0，不保留旧版服务端兼容分支。
+**系统要求：Android 12（API 31）及以上。** 当前版本面向青龙 2.24.0，实机验收待完成；不保留旧版服务端兼容分支。
 
 1. 从 [GitHub Releases](https://github.com/Infinifar/AzureQL/releases) 下载并安装 APK。
 2. 输入面板地址与登录信息；如需 mTLS，先导入 `.p12` / `.pfx` 客户端证书，可选配置私有 CA。

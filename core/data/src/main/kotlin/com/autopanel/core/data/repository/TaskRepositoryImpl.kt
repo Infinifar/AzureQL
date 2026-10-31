@@ -5,10 +5,8 @@ import com.autopanel.core.data.cache.ResponseCache
 import com.autopanel.core.domain.TaskRepository
 import com.autopanel.core.model.TaskCreateRequest
 import com.autopanel.core.model.TaskDraft
-import com.autopanel.core.model.TaskExtraSchedule
 import com.autopanel.core.model.TaskInfo
 import com.autopanel.core.model.TaskLogChunk
-import com.autopanel.core.model.TaskScheduleType
 import com.autopanel.core.model.TaskUpdateRequest
 import com.autopanel.core.model.TaskListData
 import kotlinx.coroutines.CancellationException
@@ -16,8 +14,12 @@ import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Provider
 import javax.inject.Singleton
@@ -83,7 +85,7 @@ class TaskRepositoryImpl @Inject constructor(
             else Result.failure(Exception(res.message ?: "添加任务失败"))
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Result.failure(e)
+            Result.failure(taskSaveFailure(e))
         }
     }
 
@@ -97,7 +99,7 @@ class TaskRepositoryImpl @Inject constructor(
             else Result.failure(Exception(res.message ?: "更新任务失败"))
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Result.failure(e)
+            Result.failure(taskSaveFailure(e))
         }
     }
 
@@ -187,6 +189,28 @@ class TaskRepositoryImpl @Inject constructor(
     }
 }
 
+private fun taskSaveFailure(error: Exception): Exception {
+    if (error !is HttpException || error.code() != 400) return error
+    val keys = runCatching {
+        val raw = error.response()?.errorBody()?.use { body ->
+            val source = body.source()
+            source.request(8193)
+            source.buffer.clone().readUtf8(minOf(source.buffer.size, 8192L))
+        }.orEmpty()
+        val root = Json.parseToJsonElement(raw) as? JsonObject
+        val validation = root?.get("validation") as? JsonObject
+        val body = validation?.get("body") as? JsonObject
+        (body?.get("keys") as? JsonArray).orEmpty()
+            .mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+    }.getOrDefault(emptyList())
+    return when {
+        keys.any { it == "extra_schedules" || it.startsWith("extra_schedules.") || it.startsWith("extra_schedules[") } ->
+            Exception("附加定时规则未通过服务端校验，请检查规则格式")
+        keys.any { it == "schedule" } -> Exception("定时规则未通过服务端校验，请检查规则格式")
+        else -> error
+    }
+}
+
 private fun Set<String>.toQingLongViewQuery(): String? {
     val normalized = map(String::trim).filter(String::isNotEmpty).distinct().sorted()
     if (normalized.isEmpty()) return null
@@ -209,11 +233,7 @@ private fun TaskDraft.toCreateRequest() = TaskCreateRequest(
     command = command,
     schedule = scheduleType.toSchedule(schedule),
     labels = labels,
-    extraSchedules = if (scheduleType == TaskScheduleType.NORMAL) {
-        extraSchedules.map(::TaskExtraSchedule)
-    } else {
-        emptyList()
-    },
+    extraSchedules = extraSchedules,
     taskBefore = taskBefore,
     taskAfter = taskAfter,
     logName = logName,
@@ -227,11 +247,7 @@ private fun TaskDraft.toUpdateRequest() = TaskUpdateRequest(
     command = command,
     schedule = scheduleType.toSchedule(schedule),
     labels = labels,
-    extraSchedules = if (scheduleType == TaskScheduleType.NORMAL) {
-        extraSchedules.map(::TaskExtraSchedule)
-    } else {
-        emptyList()
-    },
+    extraSchedules = extraSchedules,
     taskBefore = taskBefore,
     taskAfter = taskAfter,
     logName = logName,

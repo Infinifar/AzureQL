@@ -2,6 +2,23 @@ package com.autopanel.feature.dependency
 
 import com.autopanel.core.model.DependencyInfo
 import com.autopanel.core.model.DependencyStatus
+import com.autopanel.core.model.DependencyType
+
+internal enum class PythonDependencySource { PACKAGE, REQUIREMENTS, PROJECT_OR_URL }
+
+internal fun DependencyInfo.pythonSource(): PythonDependencySource {
+    if (type != DependencyType.toCode(DependencyType.PYTHON)) return PythonDependencySource.PACKAGE
+    val value = name.orEmpty().trim()
+    return when {
+        Regex("(?i)requirements.*\\.(txt|in)$").containsMatchIn(value) -> PythonDependencySource.REQUIREMENTS
+        value.startsWith("git+http://", ignoreCase = true) ||
+            value.startsWith("git+https://", ignoreCase = true) ||
+            value.startsWith("http://", ignoreCase = true) ||
+            value.startsWith("https://", ignoreCase = true) ||
+            value.endsWith("pyproject.toml") -> PythonDependencySource.PROJECT_OR_URL
+        else -> PythonDependencySource.PACKAGE
+    }
+}
 
 internal fun DependencyInfo.isOperationActive(): Boolean =
     status == DependencyStatus.QUEUED ||

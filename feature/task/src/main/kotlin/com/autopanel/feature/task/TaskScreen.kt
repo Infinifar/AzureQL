@@ -203,6 +203,7 @@ fun TaskScreen(
     if (state.showEditDialog) {
         TaskEditDialog(
             task = state.editingTask,
+            error = state.editError,
             onDismiss = viewModel::dismissEditDialog,
             onSubmit = viewModel::submitEdit,
             onOpenScript = { path ->

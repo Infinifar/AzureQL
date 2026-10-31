@@ -5,6 +5,8 @@ import com.autopanel.core.domain.ScriptRepository
 import com.autopanel.core.domain.ScriptDraft
 import com.autopanel.core.domain.TaskRepository
 import com.autopanel.core.model.ScriptFile
+import com.autopanel.core.model.TaskInfo
+import com.autopanel.core.model.TaskExtraSchedule
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -14,11 +16,35 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class McpWriteToolsTest {
+    @Test
+    fun `task update preserves metadata and rejects ambiguous replacement`() = runBlocking {
+        val repository = mockk<TaskRepository>()
+        val extra = TaskExtraSchedule("@daily", buildJsonObject { put("remarks", "keep") })
+        val task = TaskInfo(id = 5, name = "before", command = "task a.py", schedule = "@daily", extraSchedules = listOf(extra))
+        coEvery { repository.getTasks(any(), any(), any(), any()) } returns Result.success(listOf(task) to 1)
+        coEvery { repository.updateTask(any()) } returns Result.success(Unit)
+        val manager = WaitingOperationManager()
+        manager.decision = McpOperationDecision.Execute(manager.operation)
+        val tool = UpdateTaskTool(repository, manager)
+        val ok = tool.invoke(writeToolContext(), buildJsonObject {
+            put("id", 5); put("name", "after"); put("idempotency_key", "task-metadata-update")
+        })
+        assertTrue(ok is McpToolOutcome.Success)
+        coVerify(exactly = 1) { repository.updateTask(match { it.name == "after" && it.extraSchedules == listOf(extra) }) }
+
+        val blocked = tool.invoke(writeToolContext(), buildJsonObject {
+            put("id", 5); put("idempotency_key", "task-metadata-replace")
+            putJsonArray("extra_schedules") { add(kotlinx.serialization.json.JsonPrimitive("@weekly")) }
+        }) as McpToolOutcome.Failure
+        assertTrue(blocked.message.contains("extra fields"))
+        coVerify(exactly = 1) { repository.updateTask(any()) }
+    }
     @Test
     fun `create script rejects traversal before reading repository`() = runBlocking {
         val repository = mockk<ScriptRepository>(relaxed = true)

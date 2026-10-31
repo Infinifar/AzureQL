@@ -5,17 +5,21 @@ import com.autopanel.core.data.remote.AutoPanelApiService
 import com.autopanel.core.model.ApiResponse
 import com.autopanel.core.model.TaskCreateRequest
 import com.autopanel.core.model.TaskDraft
+import com.autopanel.core.model.TaskExtraSchedule
 import com.autopanel.core.model.TaskInfo
 import com.autopanel.core.model.TaskListData
 import com.autopanel.core.model.TaskLogResponse
 import com.autopanel.core.model.TaskScheduleType
 import com.autopanel.core.model.TaskUpdateRequest
+import com.autopanel.core.model.toDraft
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -24,6 +28,10 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+import retrofit2.HttpException
+import retrofit2.Response
 import javax.inject.Provider
 
 class TaskRepositoryImplTest {
@@ -35,6 +43,43 @@ class TaskRepositoryImplTest {
     private val repository = TaskRepositoryImpl(provider, cache)
 
     @Test
+    fun `updating a task preserves all extra schedule fields`() = runTest {
+        val task = Json.decodeFromString<TaskInfo>("""{"id":8,"name":"daily","command":"task test.py","schedule":"@daily","extra_schedules":[{"schedule":"0 2 * * *","remarks":"keep","custom":{"n":2}}]}""")
+        val sent = slot<TaskUpdateRequest>()
+        coEvery { api.updateTask(capture(sent)) } returns ApiResponse(code = 200, data = task)
+        assertTrue(repository.updateTask(task.toDraft().copy(name = "renamed")).isSuccess)
+        coVerify(exactly = 1) {
+            api.updateTask(match { it.name == "renamed" && it.extraSchedules == task.extraSchedules })
+        }
+        val wire = Json.parseToJsonElement(Json.encodeToString(sent.captured)).jsonObject
+        assertEquals(Json.parseToJsonElement("""[{"schedule":"0 2 * * *","remarks":"keep","custom":{"n":2}}]"""), wire["extra_schedules"])
+    }
+
+    @Test
+    fun `server validation failure identifies additional schedule on create and update`() = runTest {
+        fun failure() = HttpException(Response.error<Any>(400,
+            """{"statusCode":400,"message":"Validation failed","validation":{"body":{"keys":["extra_schedules.0.schedule"],"message":"无效的定时规则"}}}"""
+                .toResponseBody("application/json".toMediaType())))
+        coEvery { api.addTask(any()) } answers { throw failure() }
+        coEvery { api.updateTask(any()) } answers { throw failure() }
+        val draft = TaskDraft(id = 3, name = "test", command = "test.py", schedule = "@daily", extraSchedules = listOf(TaskExtraSchedule("bad")))
+
+        listOf(repository.addTask(draft), repository.updateTask(draft)).forEach { result ->
+            assertEquals("附加定时规则未通过服务端校验，请检查规则格式", result.exceptionOrNull()?.message)
+        }
+    }
+
+    @Test
+    fun `unrelated HTTP error is not mislabeled as an invalid schedule`() = runTest {
+        val failure = HttpException(Response.error<Any>(400,
+            """{"validation":{"body":{"keys":["name"],"message":"Invalid"}}}"""
+                .toResponseBody("application/json".toMediaType())))
+        coEvery { api.addTask(any()) } throws failure
+        val result = repository.addTask(TaskDraft(name = "test", command = "test.py", schedule = "@daily"))
+        assertTrue(result.exceptionOrNull() === failure)
+    }
+
+    @Test
     fun `create task maps all QingLong 221 fields`() = runTest {
         coEvery { api.addTask(any()) } returns ApiResponse(code = 200, data = TaskInfo(id = 3))
         val draft = TaskDraft(
@@ -42,7 +87,7 @@ class TaskRepositoryImplTest {
             command = "python3 Lenovo.py",
             scheduleType = TaskScheduleType.NORMAL,
             schedule = "0 1 * * *",
-            extraSchedules = listOf("0 2 * * *"),
+            extraSchedules = listOf(TaskExtraSchedule("0 2 * * *")),
             labels = listOf("daily", "reward"),
             allowMultipleInstances = true,
             logName = "Lenovo_LenovoClub_347",
@@ -69,7 +114,7 @@ class TaskRepositoryImplTest {
     }
 
     @Test
-    fun `boot task maps schedule marker and drops regular extra schedules`() = runTest {
+    fun `boot task maps schedule marker and preserves extra schedules`() = runTest {
         coEvery { api.addTask(any()) } returns ApiResponse(code = 200, data = TaskInfo(id = 4))
 
         val result = repository.addTask(
@@ -77,14 +122,14 @@ class TaskRepositoryImplTest {
                 name = "boot",
                 command = "python3 boot.py",
                 scheduleType = TaskScheduleType.BOOT,
-                extraSchedules = listOf("0 2 * * *")
+                extraSchedules = listOf(TaskExtraSchedule("0 2 * * *"))
             )
         )
 
         assertTrue(result.isSuccess)
         coVerify(exactly = 1) {
             api.addTask(match<TaskCreateRequest> { body ->
-                body.schedule == "@boot" && body.extraSchedules.isEmpty()
+                body.schedule == "@boot" && body.extraSchedules.single().schedule == "0 2 * * *"
             })
         }
     }

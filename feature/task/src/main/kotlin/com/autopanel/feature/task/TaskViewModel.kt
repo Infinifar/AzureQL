@@ -436,11 +436,11 @@ class TaskViewModel @Inject constructor(
     }
 
     fun showEditDialog(task: TaskInfo? = null) {
-        _uiState.update { it.copy(editingTask = task, showEditDialog = true) }
+        _uiState.update { it.copy(editingTask = task, showEditDialog = true, editError = null) }
     }
 
     fun dismissEditDialog() {
-        _uiState.update { it.copy(editingTask = null, showEditDialog = false) }
+        _uiState.update { it.copy(editingTask = null, showEditDialog = false, editError = null) }
     }
 
     fun submitEdit(draft: TaskDraft) {
@@ -448,7 +448,7 @@ class TaskViewModel @Inject constructor(
             name = draft.name.trim(),
             command = draft.command.trim(),
             schedule = draft.schedule.trim(),
-            extraSchedules = draft.extraSchedules.map(String::trim),
+            extraSchedules = draft.extraSchedules.map { it.copy(schedule = it.schedule.trim()) },
             labels = draft.labels.map(String::trim).filter(String::isNotBlank).distinct(),
             logName = draft.logName.trim(),
             workDir = draft.workDir.trim(),
@@ -456,9 +456,10 @@ class TaskViewModel @Inject constructor(
             taskAfter = draft.taskAfter.trim()
         )
         validateTaskDraft(normalized)?.let { message ->
-            _events.trySend(TaskEvent.Message(message))
+            _uiState.update { it.copy(editError = message) }
             return
         }
+        _uiState.update { it.copy(editError = null) }
 
         if (normalized.id == null) {
             val dup = _uiState.value.tasks.find {
@@ -490,11 +491,11 @@ class TaskViewModel @Inject constructor(
             val result = if (draft.id == null) taskRepo.addTask(draft) else taskRepo.updateTask(draft)
             result
                 .onSuccess {
-                    _uiState.update { it.copy(editingTask = null, showEditDialog = false) }
+                    _uiState.update { it.copy(editingTask = null, showEditDialog = false, editError = null) }
                     loadTasks(1)
                 }
                 .onFailure { e ->
-                    _events.trySend(TaskEvent.Message(e.message ?: "保存失败"))
+                    _uiState.update { it.copy(editError = e.message ?: "保存失败") }
                 }
         }
     }
@@ -709,7 +710,7 @@ private fun validateTaskDraft(draft: TaskDraft): String? = when {
     draft.name.isBlank() -> "请输入任务名称"
     draft.command.isBlank() -> "请输入任务命令"
     draft.scheduleType == TaskScheduleType.NORMAL && draft.schedule.isBlank() -> "请输入定时规则"
-    draft.scheduleType == TaskScheduleType.NORMAL && draft.extraSchedules.any(String::isBlank) ->
+    draft.extraSchedules.any { it.schedule.isBlank() } ->
         "请填写或删除空的附加定时规则"
     draft.logName.length > 100 -> "日志名称不能超过 100 个字符"
     containsTaskCommand(draft.taskBefore) -> "执行前不能包含 task 命令"

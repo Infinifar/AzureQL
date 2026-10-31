@@ -24,6 +24,7 @@ data class TaskUiState(
     val selectedIds: Set<Int> = emptySet(),
     val editingTask: TaskInfo? = null,
     val showEditDialog: Boolean = false,
+    val editError: String? = null,
     val logContent: String? = null,
     val logTruncated: Boolean = false,
     val logError: String? = null,

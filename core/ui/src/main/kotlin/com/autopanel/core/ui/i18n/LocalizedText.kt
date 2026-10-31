@@ -306,6 +306,8 @@ private val messageReplacements = listOf(
     "标签被 " to "Label is used by ",
     "个任务引用，不能删除" to " tasks use this label, so it cannot be deleted",
     "请填写或删除空的附加定时规则" to "Fill in or remove empty additional schedules",
+    "附加定时规则未通过服务端校验，请检查规则格式" to "The server rejected an additional schedule. Check its format",
+    "定时规则未通过服务端校验，请检查规则格式" to "The server rejected the schedule. Check its format",
     "执行前不能包含 task 命令" to "Before-task commands cannot invoke task",
     "执行后不能包含 task 命令" to "After-task commands cannot invoke task",
     "日志名称不能超过 100 个字符" to "Log name cannot exceed 100 characters",

@@ -81,6 +81,7 @@ fun DepScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val currentEnglishUi by rememberUpdatedState(isEnglishUi())
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(viewModel.events) {
         viewModel.events.collect { event ->
@@ -124,17 +125,43 @@ fun DepScreen(
         )
     }
 
+    if (showBatchDeleteConfirm) {
+        val selected = state.deps.filter { it.id in state.selectedIds }
+        AlertDialog(
+            onDismissRequest = { showBatchDeleteConfirm = false },
+            title = { Text(localizedText("删除所选依赖", "Delete selected dependencies")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(localizedText("确定删除所选依赖吗？此操作不可撤销。", "Delete the selected dependencies? This cannot be undone."))
+                    DependencyDeleteExplanation(selected)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBatchDeleteConfirm = false
+                    viewModel.batchDeleteSelected()
+                }) { Text(localizedText("删除", "Delete")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchDeleteConfirm = false }) { Text(localizedText("取消", "Cancel")) }
+            }
+        )
+    }
+
     state.confirmDelete?.let { dep ->
         AlertDialog(
             onDismissRequest = viewModel::dismissDelete,
             title = { Text(localizedText("删除依赖", "Delete dependency")) },
             text = {
-                Text(
-                    localizedText(
-                        "确定删除「${dep.name ?: "--"}」吗？此操作不可撤销。",
-                        "Delete “${dep.name ?: "--"}”? This cannot be undone."
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        localizedText(
+                            "确定删除「${dep.name ?: "--"}」吗？此操作不可撤销。",
+                            "Delete “${dep.name ?: "--"}”? This cannot be undone."
+                        )
                     )
-                )
+                    DependencyDeleteExplanation(listOf(dep))
+                }
             },
             confirmButton = {
                 TextButton(
@@ -209,7 +236,7 @@ fun DepScreen(
                     onBack = viewModel::toggleBatchMode,
                     onSelectAll = viewModel::selectAll,
                     onReinstall = viewModel::batchReinstallSelected,
-                    onDelete = viewModel::batchDeleteSelected
+                    onDelete = { showBatchDeleteConfirm = true }
                 )
             } else {
                 DepDefaultTopBar(
@@ -456,7 +483,13 @@ private fun AddDepDialog(
                 OutlinedTextField(
                     value = name, onValueChange = onNameChange,
                     label = { Text(localizedText("名称", "Name")) },
-                    singleLine = true, modifier = Modifier.fillMaxWidth()
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    supportingText = if (type == DependencyType.PYTHON) {
+                        { Text(localizedText(
+                            "支持包名、Git URL、scripts 或 repo 内的 requirements 文件及 pyproject.toml 路径；订阅不会自动安装依赖。",
+                            "Enter a package name, Git URL, or a requirements file or pyproject.toml path under scripts or repo. Subscriptions do not install dependencies automatically."
+                        )) }
+                    } else null
                 )
                 Spacer(Modifier.height(12.dp))
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
@@ -488,6 +521,23 @@ private fun AddDepDialog(
             TextButton(onClick = onDismiss) { Text(localizedText("取消", "Cancel")) }
         }
     )
+}
+
+@Composable
+private fun DependencyDeleteExplanation(dependencies: List<DependencyInfo>) {
+    val sources = dependencies.map(DependencyInfo::pythonSource).toSet()
+    if (PythonDependencySource.PROJECT_OR_URL in sources) {
+        Text(localizedText(
+            "Git URL 或 pyproject.toml 条目只会移除面板记录；已安装的包需按包名另行卸载。",
+            "Deleting a Git URL or pyproject.toml entry only removes the panel record. Uninstall its packages separately by name."
+        ))
+    }
+    if (PythonDependencySource.REQUIREMENTS in sources) {
+        Text(localizedText(
+            "删除 requirements 条目会按文件内容卸载依赖，可能影响其他脚本。",
+            "Deleting a requirements entry uninstalls the listed packages and may affect other scripts."
+        ))
+    }
 }
 
 @Composable

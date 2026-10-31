@@ -3,6 +3,7 @@ package com.autopanel.feature.task
 import android.content.Context
 import com.autopanel.core.domain.TaskRepository
 import com.autopanel.core.model.TaskDraft
+import com.autopanel.core.model.TaskExtraSchedule
 import com.autopanel.core.model.TaskInfo
 import com.autopanel.core.model.TaskLogChunk
 import com.autopanel.core.model.TaskScheduleType
@@ -114,6 +115,23 @@ class TaskViewModelTest {
         advanceUntilIdle()
 
         coVerify(exactly = 0) { repository.addTask(any()) }
+    }
+
+    @Test
+    fun `server validation failure stays visible in edit dialog and clears when reopened`() = runTest(dispatcher) {
+        coEvery { repository.getTasks(any(), any(), any(), any()) } returns Result.success(emptyList<TaskInfo>() to 0)
+        coEvery { repository.addTask(any()) } returns Result.failure(Exception("附加定时规则未通过服务端校验，请检查规则格式"))
+        val viewModel = TaskViewModel(repository, context)
+        advanceUntilIdle()
+        viewModel.showEditDialog()
+        viewModel.submitEdit(TaskDraft(name = "task", command = "script.py", schedule = "@daily", extraSchedules = listOf(TaskExtraSchedule("invalid"))))
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.showEditDialog)
+        assertEquals("附加定时规则未通过服务端校验，请检查规则格式", viewModel.uiState.value.editError)
+        viewModel.dismissEditDialog()
+        viewModel.showEditDialog()
+        assertEquals(null, viewModel.uiState.value.editError)
     }
 
     @Test

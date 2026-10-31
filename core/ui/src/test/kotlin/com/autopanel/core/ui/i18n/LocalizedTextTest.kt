@@ -18,6 +18,8 @@ class LocalizedTextTest {
     fun `client business and transient messages have complete English copy`() {
         val messages = listOf(
             "获取任务列表失败",
+            "附加定时规则未通过服务端校验，请检查规则格式",
+            "定时规则未通过服务端校验，请检查规则格式",
             "标签被 1 个任务引用，不能删除",
             "已导出 1 条任务",
             "已导入 2 条变量",

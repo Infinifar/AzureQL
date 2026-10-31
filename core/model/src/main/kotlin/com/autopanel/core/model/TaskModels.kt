@@ -2,7 +2,16 @@ package com.autopanel.core.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonEncoder
 
 /** 任务状态码 */
 object TaskStatus {
@@ -91,10 +100,31 @@ data class TaskLogChunk(
     val logStatus: String? = null
 )
 
-@Serializable
+@Serializable(with = TaskExtraScheduleSerializer::class)
 data class TaskExtraSchedule(
-    val schedule: String
+    val schedule: String,
+    val extraFields: JsonObject = JsonObject(emptyMap())
 )
+
+object TaskExtraScheduleSerializer : KSerializer<TaskExtraSchedule> {
+    override val descriptor: SerialDescriptor = JsonObject.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): TaskExtraSchedule {
+        val json = decoder as? JsonDecoder ?: throw SerializationException("JSON required")
+        val element = json.decodeJsonElement() as? JsonObject
+            ?: throw SerializationException("Additional schedule must be an object")
+        val schedule = element["schedule"] as? JsonPrimitive
+        if (schedule == null || !schedule.isString) {
+            throw SerializationException("Additional schedule must have a string schedule")
+        }
+        return TaskExtraSchedule(schedule.content, JsonObject(element.filterKeys { it != "schedule" }))
+    }
+
+    override fun serialize(encoder: Encoder, value: TaskExtraSchedule) {
+        val json = encoder as? JsonEncoder ?: throw SerializationException("JSON required")
+        json.encodeJsonElement(JsonObject(value.extraFields + ("schedule" to JsonPrimitive(value.schedule))))
+    }
+}
 
 enum class TaskScheduleType {
     NORMAL,
@@ -103,8 +133,8 @@ enum class TaskScheduleType {
 
     fun toSchedule(normalSchedule: String): String = when (this) {
         NORMAL -> normalSchedule
-        ONCE -> "@once"
-        BOOT -> "@boot"
+        ONCE -> normalSchedule.takeIf { it == "@once" || it.startsWith("@once ") } ?: "@once"
+        BOOT -> normalSchedule.takeIf { it == "@boot" || it.startsWith("@boot ") } ?: "@boot"
     }
 
     companion object {
@@ -122,7 +152,7 @@ data class TaskDraft(
     val command: String = "",
     val scheduleType: TaskScheduleType = TaskScheduleType.NORMAL,
     val schedule: String = "",
-    val extraSchedules: List<String> = emptyList(),
+    val extraSchedules: List<TaskExtraSchedule> = emptyList(),
     val labels: List<String> = emptyList(),
     val allowMultipleInstances: Boolean = false,
     val logName: String = "",
@@ -136,8 +166,8 @@ fun TaskInfo.toDraft(): TaskDraft = TaskDraft(
     name = name.orEmpty(),
     command = command.orEmpty(),
     scheduleType = TaskScheduleType.fromSchedule(schedule),
-    schedule = schedule.takeUnless { it?.startsWith('@') == true }.orEmpty(),
-    extraSchedules = extraSchedules.orEmpty().map(TaskExtraSchedule::schedule),
+    schedule = schedule.orEmpty(),
+    extraSchedules = extraSchedules.orEmpty(),
     labels = labels.orEmpty(),
     allowMultipleInstances = allowMultipleInstances == 1,
     logName = logName.orEmpty(),

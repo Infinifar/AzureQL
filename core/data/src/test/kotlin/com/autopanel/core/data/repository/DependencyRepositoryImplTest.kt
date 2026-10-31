@@ -35,6 +35,17 @@ class DependencyRepositoryImplTest {
     }
 
     @Test
+    fun `python source dependencies are sent without changing URLs or paths with spaces`() = runTest {
+        coEvery { api.addDependencies(any()) } returns ApiResponse(code = 200, data = emptyList())
+        val sources = listOf("git+https://example.com/repo.git", "folder with spaces/requirements.txt", "repo/project/pyproject.toml")
+
+        sources.forEach { source ->
+            assertTrue(repository.addDependency(source, "python3").isSuccess)
+            coVerify(exactly = 1) { api.addDependencies(listOf(DependencyCreateRequest(source, 1))) }
+        }
+    }
+
+    @Test
     fun `reinstall accepts array response and forwards exact ids`() = runTest {
         val queued = DependencyInfo(id = 4, name = "axios", status = DependencyStatus.QUEUED)
         coEvery { api.reinstallDependencies(listOf(4)) } returns ApiResponse(code = 200, data = listOf(queued))
