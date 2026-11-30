@@ -1,6 +1,6 @@
 # AzureQL MCP compatibility
 
-Last reviewed: 2026-10-10
+Last reviewed: 2026-11-30
 
 This document records the verified MCP dependency and transport baseline. AzureQL does not depend on unreleased SDK snapshots.
 
@@ -10,9 +10,9 @@ This document records the verified MCP dependency and transport baseline. AzureQ
 |---|---:|---|
 | Android | 12+ / API 31+ | Application minimum |
 | compileSdk / targetSdk | 37 | Current application target |
-| Kotlin | 2.4.10 | Project toolchain |
-| MCP Kotlin SDK | 0.15.0 | Latest official stable release as of this review |
-| Ktor | 3.5.2 | Compatible with the SDK 0.15 generation |
+| Kotlin | 2.4.21 | Project toolchain |
+| MCP Kotlin SDK | 0.16.0 | Official release published 2026-10-27 |
+| Ktor | 3.5.2 | Matches the SDK 0.16.0 dependency baseline |
 | Server engine | CIO | Verified on Android and used instead of Netty native transports |
 | Transport | Stateless Streamable HTTP at `/mcp` | One protocol session per request |
 | Network | Loopback by default; optional trusted-LAN binding | LAN mode is explicit and has no TLS yet |
@@ -21,16 +21,16 @@ MCP protocol types remain behind `McpServerEngine`; Compose screens and QingLong
 
 ## Why stateless Streamable HTTP?
 
-AzureQL persists its own Operations for confirmation, idempotency and result replay, so it does not require a resumable MCP server session. `mcpStatelessStreamableHttp` also avoids the unresolved stateful standalone GET/SSE lifecycle leak tracked in [kotlin-sdk#922](https://github.com/modelcontextprotocol/kotlin-sdk/issues/922).
+AzureQL persists its own Operations for confirmation, idempotency and result replay, so it does not require a resumable MCP server session. SDK 0.16.0 adds idle-session expiry and session-count limits to the stateful helper; AzureQL continues to use `mcpStatelessStreamableHttp` with one session per request.
 
-SDK 0.15 closes the per-request stateless session and installs its own MCP JSON negotiation. AzureQL therefore does not add a second `ContentNegotiation` plugin or access the SDK's internal JSON instance.
+The SDK closes the per-request stateless session and installs its own MCP JSON negotiation. AzureQL therefore does not add a second `ContentNegotiation` plugin or access the SDK's internal JSON instance.
 
 ## SDK update status
 
-- 0.15.0 remains the latest stable Kotlin SDK release.
-- The redesigned `io.modelcontextprotocol/tasks` extension for the 2026-07-28 protocol is not yet available in a stable Kotlin SDK; implementation is tracked in [kotlin-sdk#817](https://github.com/modelcontextprotocol/kotlin-sdk/issues/817).
-- The related extension framework and new stateless protocol work are also still tracked upstream in [#804](https://github.com/modelcontextprotocol/kotlin-sdk/issues/804) and [#815](https://github.com/modelcontextprotocol/kotlin-sdk/issues/815).
-- AzureQL will keep its application-level Operation model until those capabilities reach a stable SDK release and client interoperability can be tested.
+- Both the production server and the test client use [SDK 0.16.0](https://github.com/modelcontextprotocol/kotlin-sdk/releases/tag/0.16.0).
+- The SDK moves older deprecated APIs to compilation errors and removes the stateless helper overload with `eventStore`. AzureQL uses neither those APIs nor that overload.
+- The deprecated legacy SSE transport is not used. The test client's Ktor `SSE` plugin supports Streamable HTTP responses and is still required.
+- This upgrade does not adopt the experimental `server/discover` types or change AzureQL's application-level Operation model. Protocol-level Tasks and extension adoption remain separate work requiring client interoperability testing.
 
 ## Current AzureQL surface
 
@@ -60,7 +60,22 @@ adb forward tcp:18765 tcp:18765
 
 Trusted-LAN mode exposes the same path on the IPv4/IPv6 addresses shown by the app. It uses cleartext HTTP bearer authentication and must not be exposed to public or untrusted networks.
 
-## Validation ledger
+## SDK 0.16.0 upgrade validation (2026-11-30)
+
+- [x] Existing server and client adapter calls compile without API changes.
+- [x] `:core:mcp:testDebugUnitTest` (39 tests) and `:feature:mcp:testDebugUnitTest` (1 test), with no failures or skipped tests.
+- [x] Official 0.16.0 client authentication, initialize, `tools/list`, tool invocation and server shutdown through JVM loopback integration tests.
+- [x] `:app:assembleDebug`, producing `app/build/outputs/apk/debug/AzureQL-2.3.7-debug.apk`.
+- [x] All 311 Debug unit tests, with no failures, errors or skipped tests.
+- [x] Full-project `lintDebug`, with no lint errors across all 15 module reports.
+- [x] Backup, log and settings Compose Android test-source compilation.
+- [ ] Repeat physical-device acceptance for 0.16.0.
+
+The 2.3.8 release workflow runs the R8 Release build, production signing and APK signature verification in GitHub Actions. Its results and signed APK are available from the [v2.3.8 release](https://github.com/Infinifar/AzureQL/releases/tag/v2.3.8).
+
+## Historical validation ledger (SDK 0.15.0)
+
+These results predate the 0.16.0 upgrade. See the upgrade validation above for checks performed against the new SDK.
 
 - [x] `:core:mcp:testDebugUnitTest` and `:feature:mcp:testDebugUnitTest`
 - [x] Android manifest/resource merge, all Debug unit tests and `lintDebug`

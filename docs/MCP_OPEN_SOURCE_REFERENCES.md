@@ -15,7 +15,7 @@ Use for:
 - server/client integration tests;
 - compatibility and conformance behavior.
 
-AzureQL uses SDK 0.15.0 with Kotlin 2.4 and keeps the protocol adapter replaceable. Phase 0 selects the official stateless Streamable HTTP helper because the preview does not need resumable sessions and the 0.15 stateful helper has a confirmed standalone GET/SSE resource-leak issue.
+AzureQL uses SDK 0.16.0 with Kotlin 2.4 and keeps the protocol adapter replaceable. It uses the official stateless Streamable HTTP helper because application-level Operations already handle confirmation, idempotency and result replay without resumable protocol sessions.
 
 License: Apache-2.0 for new SDK contributions, with existing code covered as described by the upstream repository.
 

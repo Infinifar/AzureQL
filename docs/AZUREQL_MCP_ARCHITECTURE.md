@@ -8,7 +8,7 @@ AzureQL 在用户主动启动的 Android 前台服务中提供 Streamable HTTP M
 AI Agent
   -> 本机回环或可信局域网
   -> Ktor CIO HTTP 安全管线
-  -> MCP Kotlin SDK 0.15 无状态会话
+  -> MCP Kotlin SDK 0.16 无状态会话
   -> Tool Registry + Policy
   -> Operation Manager + 幂等 + 确认策略
   -> core:domain Repository
