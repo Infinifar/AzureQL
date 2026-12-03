@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.Typeface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -15,12 +15,13 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.dingyi222666.monarch.languages.JavascriptLanguage
 import io.github.dingyi222666.monarch.languages.PythonLanguage
 import io.github.dingyi222666.monarch.languages.ShellLanguage
 import io.github.dingyi222666.monarch.languages.TypescriptLanguage
 import io.github.dingyi222666.monarch.languages.YamlLanguage
-import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.lang.EmptyLanguage
 import io.github.rosemoe.sora.langs.monarch.MonarchColorScheme
 import io.github.rosemoe.sora.langs.monarch.MonarchLanguage
@@ -59,13 +60,16 @@ internal fun detectScriptLanguage(filename: String): ScriptLanguageMode {
 
 @Composable
 internal fun SoraCodeEditor(
+    state: SoraEditorState,
+    revision: Long,
     value: String,
     languageMode: ScriptLanguageMode,
     editable: Boolean,
-    onValueChange: (String) -> Unit,
+    emptyPreviewText: String?,
+    onContentSnapshot: (String, Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnContentSnapshot by rememberUpdatedState(onContentSnapshot)
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val colors = MaterialTheme.colorScheme
@@ -87,11 +91,14 @@ internal fun SoraCodeEditor(
         )
     }
 
-    LaunchedEffect(editable) {
+    SideEffect(editable) {
         if (!editable) {
             focusManager.clearFocus(force = true)
             keyboardController?.hide()
         }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        state.captureChanges(latestOnContentSnapshot)
     }
 
     AndroidView(
@@ -106,19 +113,17 @@ internal fun SoraCodeEditor(
                 setTabWidth(4)
                 setLineSpacing(2f, 1.05f)
                 setBlockLineEnabled(true)
-                subscribeAlways(ContentChangeEvent::class.java) { event ->
-                    if (event.action != ContentChangeEvent.ACTION_SET_NEW_TEXT) {
-                        latestOnValueChange(text.toString())
-                    }
-                }
+                state.editor = this
             }
         },
         modifier = modifier,
         update = { editor ->
-            editor.setEditable(editable)
-            if (!editable) {
-                editor.clearFocus()
-                editor.hideSoftInput()
+            if (editor.getEditable() != editable) {
+                editor.setEditable(editable)
+                if (!editable) {
+                    editor.clearFocus()
+                    editor.hideSoftInput()
+                }
             }
             if (editor.appliedThemeName != theme.name) {
                 editor.colorScheme = MonarchColorScheme.create(theme)
@@ -131,20 +136,57 @@ internal fun SoraCodeEditor(
                 )
                 editor.appliedLanguageMode = languageMode
             }
-            if (editor.text.toString() != value) {
-                val selection = editor.cursor.left.coerceAtMost(value.length)
-                editor.setText(value)
-                val position = editor.text.indexer.getCharPosition(selection)
-                editor.setSelection(position.line, position.column)
-            }
+            editor.applyDocument(revision, value, emptyPreviewText)
         },
-        onRelease = CodeEditor::release
+        onRelease = { editor ->
+            if (state.editor === editor) {
+                state.captureChanges(latestOnContentSnapshot)
+                state.editor = null
+            }
+            editor.release()
+        }
     )
 }
 
-private class ScriptCodeEditorView(context: Context) : CodeEditor(context) {
+internal class SoraEditorState {
+    internal var editor: ScriptCodeEditorView? = null
+
+    fun captureChanges(onContentSnapshot: (String, Long) -> Unit) {
+        editor?.captureChanges(onContentSnapshot)
+    }
+}
+
+internal class ScriptCodeEditorView(context: Context) : CodeEditor(context) {
     var appliedLanguageMode: ScriptLanguageMode? = null
     var appliedThemeName: String? = null
+
+    private var appliedRevision: Long? = null
+    private var appliedEmptyPreviewText: String? = null
+    private var capturedVersion = 0L
+
+    fun applyDocument(revision: Long, value: String, emptyPreviewText: String?) {
+        val placeholder = emptyPreviewText?.takeIf { value.isEmpty() }
+        if (appliedRevision == revision && appliedEmptyPreviewText == placeholder) return
+
+        val displayText = placeholder ?: value
+        val selection = cursor.left.coerceAtMost(value.length)
+        setText(displayText)
+        val position = text.indexer.getCharPosition(selection)
+        setSelection(position.line, position.column)
+        appliedRevision = revision
+        appliedEmptyPreviewText = placeholder
+        capturedVersion = text.documentVersion
+    }
+
+    fun captureChanges(onContentSnapshot: (String, Long) -> Unit) {
+        val revision = appliedRevision ?: return
+        val version = text.documentVersion
+        if (appliedEmptyPreviewText != null || capturedVersion == version) return
+
+        // Snapshot only at action or lifecycle boundaries. While typing, Sora owns the buffer.
+        capturedVersion = version
+        onContentSnapshot(text.toString(), revision)
+    }
 }
 
 private object SoraScriptLanguages {

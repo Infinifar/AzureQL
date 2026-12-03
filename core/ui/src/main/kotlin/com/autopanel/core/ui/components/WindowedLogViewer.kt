@@ -1,16 +1,18 @@
 package com.autopanel.core.ui.components
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Renders already-bounded server text in a small number of lazy blocks. The caller owns loading,
@@ -21,38 +23,42 @@ fun WindowedLogViewer(
     content: String,
     modifier: Modifier = Modifier
 ) {
-    val blocks = remember(content) { content.toDisplayBlocks() }
-    Box(modifier = modifier) {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            itemsIndexed(
-                items = blocks,
-                key = { index, _ -> index }
-            ) { _, block ->
-                SelectionContainer {
-                    Text(
-                        text = block,
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+    val blocks by produceState(initialValue = emptyList<LogDisplayBlock>(), content) {
+        value = withContext(Dispatchers.Default) { content.toLogDisplayBlocks() }
+    }
+    LazyColumn(modifier = modifier.fillMaxSize()) {
+        items(items = blocks, key = { it.start }, contentType = { "log-text" }) { block ->
+            SelectionContainer {
+                Text(
+                    text = block.text,
+                    fontFamily = FontFamily.Monospace,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
     }
 }
 
-private fun String.toDisplayBlocks(targetChars: Int = DISPLAY_BLOCK_CHARS): List<String> {
+internal class LogDisplayBlock(val start: Int, val text: String)
+
+internal fun String.toLogDisplayBlocks(): List<LogDisplayBlock> {
     if (isEmpty()) return emptyList()
-    val result = ArrayList<String>((length / targetChars) + 1)
+    val result = ArrayList<LogDisplayBlock>((length / DISPLAY_BLOCK_CHARS) + 1)
     var start = 0
     while (start < length) {
-        val targetEnd = (start + targetChars).coerceAtMost(length)
-        val newlineEnd = if (targetEnd < length) indexOf('\n', targetEnd) else -1
-        val end = if (newlineEnd >= 0 && newlineEnd - targetEnd <= MAX_NEWLINE_LOOKAHEAD) {
-            newlineEnd + 1
-        } else {
-            targetEnd
+        val targetEnd = (start + DISPLAY_BLOCK_CHARS).coerceAtMost(length)
+        val searchEnd = (targetEnd + MAX_NEWLINE_LOOKAHEAD + 1).coerceAtMost(length)
+        var end = targetEnd
+        for (index in targetEnd until searchEnd) {
+            if (this[index] == '\n') {
+                end = index + 1
+                break
+            }
         }
-        result += substring(start, end)
+        if (end < length && this[end - 1].isHighSurrogate() && this[end].isLowSurrogate()) {
+            end++
+        }
+        result += LogDisplayBlock(start, substring(start, end))
         start = end
     }
     return result

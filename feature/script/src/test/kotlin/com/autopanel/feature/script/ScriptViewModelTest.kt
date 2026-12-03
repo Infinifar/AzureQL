@@ -338,6 +338,32 @@ class ScriptViewModelTest {
     }
 
     @Test
+    fun `editor snapshots guard close and cannot restore cancelled edits`() = runTest(dispatcher) {
+        val draft = scriptDraft()
+        coEvery { repository.prepareDraft(any()) } returns Result.success(draft)
+        coEvery { repository.readDraftText(draft, 512L * 1024L) } returns Result.success("initial")
+        val viewModel = ScriptViewModel(repository, subscriptionRepository, context)
+
+        viewModel.loadContent("task.py", "")
+        advanceUntilIdle()
+        viewModel.enterEditMode()
+        val originalRevision = viewModel.uiState.value.editorRevision
+        viewModel.onContentChanged("last keystroke", originalRevision)
+        viewModel.closeContent()
+        assertTrue(viewModel.uiState.value.showDiscardDraftConfirm)
+
+        viewModel.dismissDiscardDraftConfirm()
+        viewModel.cancelEdit()
+        viewModel.enterEditMode()
+        viewModel.onContentChanged("stale detached editor", originalRevision)
+
+        assertEquals("initial", viewModel.uiState.value.editContent)
+        assertFalse(viewModel.uiState.value.hasLocalDraftChanges)
+        viewModel.closeContent()
+        assertFalse(viewModel.uiState.value.showContent)
+    }
+
+    @Test
     fun `large script save without history closes and discards draft`() = runTest(dispatcher) {
         val draft = scriptDraft()
         coEvery { repository.prepareDraft(any()) } returns Result.success(draft)

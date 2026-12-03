@@ -43,6 +43,7 @@ fun ScriptEditorScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val editorState = remember { SoraEditorState() }
     val currentEnglishUi by rememberUpdatedState(isEnglishUi())
     val languageMode = remember(filename) { detectScriptLanguage(filename) }
 
@@ -65,13 +66,22 @@ fun ScriptEditorScreen(
             TopAppBar(
                 title = { Text(filename) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = {
+                        editorState.captureChanges(viewModel::onContentChanged)
+                        onBack()
+                    }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, localizedText("返回", "Back"))
                     }
                 },
                 actions = {
                     if (state.isEditing) {
-                        IconButton(onClick = viewModel::saveContent) {
+                        IconButton(
+                            onClick = {
+                                editorState.captureChanges(viewModel::onContentChanged)
+                                viewModel.saveContent()
+                            },
+                            enabled = !state.isSavingContent
+                        ) {
                             Icon(Icons.Default.Save, localizedText("保存", "Save"))
                         }
                     } else {
@@ -89,20 +99,15 @@ fun ScriptEditorScreen(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-            } else if (state.isEditing) {
-                SoraCodeEditor(
-                    value = state.editContent,
-                    languageMode = languageMode,
-                    editable = true,
-                    onValueChange = viewModel::onContentChanged,
-                    modifier = Modifier.fillMaxSize().padding(8.dp)
-                )
             } else {
                 SoraCodeEditor(
-                    value = state.editContent.ifEmpty { localizedText("（空文件）", "(empty file)") },
+                    state = editorState,
+                    revision = state.editorRevision,
+                    value = state.editContent,
                     languageMode = languageMode,
-                    editable = false,
-                    onValueChange = {},
+                    editable = state.isEditing && !state.isSavingContent,
+                    emptyPreviewText = if (state.isEditing) null else localizedText("（空文件）", "(empty file)"),
+                    onContentSnapshot = viewModel::onContentChanged,
                     modifier = Modifier.fillMaxSize().padding(8.dp)
                 )
             }

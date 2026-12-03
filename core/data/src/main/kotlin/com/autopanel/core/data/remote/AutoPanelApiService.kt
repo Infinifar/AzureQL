@@ -6,6 +6,7 @@ import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import retrofit2.Call
 import retrofit2.Response
 import retrofit2.http.*
 import retrofit2.http.Streaming
@@ -74,11 +75,11 @@ interface AutoPanelApiService {
 
     @Streaming
     @GET("api/system/log")
-    suspend fun getSystemLog(
+    fun getSystemLog(
         @Query("startTime") startTime: String,
         @Query("endTime") endTime: String,
         @Query("limit") limit: Int
-    ): Response<ResponseBody>
+    ): Call<ResponseBody>
 
     @PUT("api/update/reload")
     suspend fun reloadSystem(): ApiResponse<Unit>

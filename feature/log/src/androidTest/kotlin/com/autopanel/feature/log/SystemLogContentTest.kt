@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -56,6 +57,9 @@ class SystemLogContentTest {
             }
         }
 
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(hasText("server started")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithText("server started").assertIsDisplayed()
         composeRule.onNodeWithText("2.0 MiB", substring = true).assertIsDisplayed()
     }

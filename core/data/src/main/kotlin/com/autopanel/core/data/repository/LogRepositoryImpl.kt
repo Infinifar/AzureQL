@@ -7,6 +7,14 @@ import com.autopanel.core.model.LogDeleteRequest
 import com.autopanel.core.model.LoginLogEntry
 import com.autopanel.core.model.SystemLogContent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.ResponseBody
+import retrofit2.Response
 import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 import javax.inject.Provider
@@ -67,27 +75,23 @@ class LogRepositoryImpl @Inject constructor(
     override suspend fun getSystemLog(day: String, limit: Int): Result<SystemLogContent> {
         val safeLimit = limit.coerceIn(1, MAX_SYSTEM_LOG_BYTES)
         return try {
-            val response = api.getSystemLog(day, day, safeLimit)
-            if (!response.isSuccessful) {
-                response.errorBody()?.close()
-                return Result.failure(Exception("获取系统日志失败（HTTP ${response.code()}）"))
+            val content = coroutineScope {
+                suspendCancellableCoroutine<SystemLogContent> { continuation ->
+                    launch(Dispatchers.IO) {
+                        continuation.resumeWith(runCatching {
+                            val call = api.getSystemLog(day, day, safeLimit)
+                            // Keep cancellation attached until the streaming body has been read and closed.
+                            continuation.invokeOnCancellation { call.cancel() }
+                            continuation.context.ensureActive()
+                            readSystemLogResponse(call.execute(), safeLimit)
+                        })
+                    }
+                }
             }
-            val body = response.body()
-                ?: return Result.failure(Exception("系统日志响应为空"))
-            val totalBytes = response.headers()["X-QL-Log-Total"]?.toLongOrNull()
-                ?: body.contentLength().coerceAtLeast(0L)
-            val serverTruncated = response.headers()["X-QL-Log-Truncated"]
-                ?.equals("true", ignoreCase = true) == true
-            val (bytes, clientTruncated) = body.use { readAtMost(it.byteStream(), safeLimit) }
-            Result.success(
-                SystemLogContent(
-                    content = bytes.toString(Charsets.UTF_8),
-                    totalBytes = totalBytes,
-                    truncated = serverTruncated || clientTruncated || totalBytes > bytes.size
-                )
-            )
+            Result.success(content)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
+            currentCoroutineContext().ensureActive()
             Result.failure(e)
         }
     }
@@ -107,6 +111,29 @@ class LogRepositoryImpl @Inject constructor(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)
+        }
+    }
+
+    private fun readSystemLogResponse(
+        response: Response<ResponseBody>,
+        limit: Int
+    ): SystemLogContent {
+        if (!response.isSuccessful) {
+            response.errorBody()?.close()
+            throw Exception("获取系统日志失败（HTTP ${response.code()}）")
+        }
+        val body = response.body() ?: throw Exception("系统日志响应为空")
+        return body.use {
+            val totalBytes = response.headers()["X-QL-Log-Total"]?.toLongOrNull()
+                ?: it.contentLength().coerceAtLeast(0L)
+            val serverTruncated = response.headers()["X-QL-Log-Truncated"]
+                ?.equals("true", ignoreCase = true) == true
+            val (bytes, clientTruncated) = readAtMost(it.byteStream(), limit)
+            SystemLogContent(
+                content = bytes.toString(Charsets.UTF_8),
+                totalBytes = totalBytes,
+                truncated = serverTruncated || clientTruncated || totalBytes > bytes.size
+            )
         }
     }
 

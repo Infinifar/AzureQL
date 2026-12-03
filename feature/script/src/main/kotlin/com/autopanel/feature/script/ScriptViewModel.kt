@@ -139,7 +139,9 @@ class ScriptViewModel @Inject constructor(
                     editingFilename = script.title.orEmpty(),
                     editingPath = script.parent.orEmpty(),
                     editContent = "",
+                    editorRevision = it.editorRevision + 1,
                     originalContent = "",
+                    isEditing = false,
                     isLoadingContent = true,
                     contentLoadFailed = false,
                     contentWarning = null,
@@ -222,12 +224,13 @@ class ScriptViewModel @Inject constructor(
         }
     }
 
-    fun onContentChanged(content: String) {
+    internal fun onContentChanged(content: String, editorRevision: Long = _uiState.value.editorRevision) {
         _uiState.update {
-            it.copy(
-                editContent = content,
-                hasLocalDraftChanges = content != it.originalContent
-            )
+            if (it.editorRevision != editorRevision || !it.showContent || !it.isEditing) {
+                it
+            } else {
+                it.copy(editContent = content, hasLocalDraftChanges = content != it.originalContent)
+            }
         }
     }
 
@@ -359,6 +362,7 @@ class ScriptViewModel @Inject constructor(
                     draft = refreshed,
                     previewPage = page,
                     editContent = page?.content.orEmpty(),
+                    editorRevision = it.editorRevision + 1,
                     hasUtf8Bom = refreshed.hasUtf8Bom,
                     hasLocalDraftChanges = changed,
                     isContentReadOnly = exceedsEditableLimit,
@@ -408,6 +412,7 @@ class ScriptViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 editContent = it.originalContent,
+                editorRevision = it.editorRevision + 1,
                 isEditing = false,
                 hasLocalDraftChanges = false
             )
@@ -1442,6 +1447,14 @@ private fun SubscriptionLogUiState.mergeNewerChunk(chunk: SubscriptionLogChunk):
     val overlapBytes = (nextOffset - chunk.offset).coerceAtLeast(0)
     val unseenContent = chunk.content.dropUtf8PrefixBytes(overlapBytes)
     val hasGap = chunk.offset > nextOffset
+    if (!hasGap && unseenContent.isEmpty()) {
+        return copy(
+            nextOffset = maxOf(nextOffset, chunk.nextOffset),
+            total = maxOf(total, chunk.total),
+            truncated = truncated || chunk.truncated,
+            error = null
+        )
+    }
     val combined = if (hasGap) chunk.content else content + unseenContent
     val window = combined.boundedUtf8Tail()
     return copy(
@@ -1455,7 +1468,7 @@ private fun SubscriptionLogUiState.mergeNewerChunk(chunk: SubscriptionLogChunk):
 }
 
 private fun String.dropUtf8PrefixBytes(byteCount: Long): String {
-    if (byteCount <= 0) return this
+    if (isEmpty() || byteCount <= 0) return this
     val bytes = toByteArray(StandardCharsets.UTF_8)
     if (byteCount >= bytes.size) return ""
     var start = byteCount.toInt()

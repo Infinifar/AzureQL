@@ -9,12 +9,9 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,8 +20,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -34,16 +29,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateBefore
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.UploadFile
@@ -101,6 +91,7 @@ fun ScriptScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val editorState = remember { SoraEditorState() }
     val context = LocalContext.current
     val clipboardManager = remember(context) {
         context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -327,6 +318,7 @@ fun ScriptScreen(
     if (state.showContent) {
         ScriptContentDialog(
             state = state,
+            editorState = editorState,
             viewModel = viewModel,
             onOpenExternalEditor = {
                 viewModel.launchExternalEditor { draft ->
@@ -360,7 +352,10 @@ fun ScriptScreen(
             onDismiss = viewModel::closeScriptHistory,
             onRefresh = viewModel::openScriptHistory,
             onSelectVersion = viewModel::selectScriptHistoryVersion,
-            onRequestRestore = viewModel::requestRestoreScriptHistory,
+            onRequestRestore = {
+                editorState.captureChanges(viewModel::onContentChanged)
+                viewModel.requestRestoreScriptHistory()
+            },
             onDismissRestore = viewModel::dismissRestoreScriptHistory,
             onConfirmRestore = viewModel::confirmRestoreScriptHistory
         )
@@ -492,89 +487,70 @@ fun ScriptScreen(
                             )
                         }
                     }
-                    LazyColumn(
+                    ScriptTree(
+                        files = state.scripts,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 8.dp)
-                    ) {
-                        items(state.scripts, key = { it.key ?: it.hashCode().toString() }) { file ->
-                            ScriptTreeItem(
-                                file = file,
-                                depth = 0,
-                                onClick = { f ->
-                                    if (!f.isDirectory) {
-                                        viewModel.loadContent(f)
+                        onClick = viewModel::loadContent,
+                        onLongClick = { file ->
+                            if (file.isDirectory) {
+                                viewModel.showActionMenu(file)
+                            } else {
+                                copyScriptPath(
+                                    file = file,
+                                    setClipboard = { path ->
+                                        clipboardManager.setPrimaryClip(ClipData.newPlainText("script_path", path))
+                                    },
+                                    showConfirmation = {
+                                        Toast.makeText(context, pathCopiedMessage, Toast.LENGTH_SHORT).show()
                                     }
+                                )
+                            }
+                        },
+                        actions = { script ->
+                            ScriptActionMenu(
+                                file = script,
+                                expanded = state.showActionMenu &&
+                                    state.selectedScript?.scriptActionKey() == script.scriptActionKey(),
+                                onOpen = { viewModel.showActionMenu(script) },
+                                onDismiss = viewModel::dismissActionMenu,
+                                onDownload = {
+                                    viewModel.prepareScriptDownload()
+                                    downloadScriptLauncher.launch(script.title ?: "script.txt")
                                 },
-                                onLongClick = { file ->
-                                    if (file.isDirectory) {
-                                        viewModel.showActionMenu(file)
+                                onCreateFile = {
+                                    viewModel.dismissActionMenu()
+                                    val directory = if (script.isDirectory) {
+                                        script.currentScriptPath()
                                     } else {
-                                        copyScriptPath(
-                                            file = file,
-                                            setClipboard = { path ->
-                                                clipboardManager.setPrimaryClip(
-                                                    ClipData.newPlainText("script_path", path)
-                                                )
-                                            },
-                                            showConfirmation = {
-                                                Toast.makeText(context, pathCopiedMessage, Toast.LENGTH_SHORT).show()
-                                            }
-                                        )
+                                        script.parent.orEmpty()
                                     }
+                                    viewModel.showNewFileDialog(directory)
                                 },
-                                actions = { script ->
-                                    ScriptActionMenu(
+                                onCreateDirectory = {
+                                    viewModel.dismissActionMenu()
+                                    val directory = if (script.isDirectory) {
+                                        script.currentScriptPath()
+                                    } else {
+                                        script.parent.orEmpty()
+                                    }
+                                    viewModel.showNewDirectoryDialog(directory)
+                                },
+                                onCopyPath = {
+                                    viewModel.dismissActionMenu()
+                                    copyScriptPath(
                                         file = script,
-                                        expanded = state.showActionMenu &&
-                                            state.selectedScript?.scriptActionKey() == script.scriptActionKey(),
-                                        onOpen = { viewModel.showActionMenu(script) },
-                                        onDismiss = viewModel::dismissActionMenu,
-                                        onDownload = {
-                                            viewModel.prepareScriptDownload()
-                                            downloadScriptLauncher.launch(script.title ?: "script.txt")
+                                        setClipboard = { path ->
+                                            clipboardManager.setPrimaryClip(ClipData.newPlainText("script_path", path))
                                         },
-                                        onCreateFile = {
-                                            viewModel.dismissActionMenu()
-                                            val directory = if (script.isDirectory) {
-                                                script.currentScriptPath()
-                                            } else {
-                                                script.parent.orEmpty()
-                                            }
-                                            viewModel.showNewFileDialog(directory)
-                                        },
-                                        onCreateDirectory = {
-                                            viewModel.dismissActionMenu()
-                                            val directory = if (script.isDirectory) {
-                                                script.currentScriptPath()
-                                            } else {
-                                                script.parent.orEmpty()
-                                            }
-                                            viewModel.showNewDirectoryDialog(directory)
-                                        },
-                                        onCopyPath = {
-                                            viewModel.dismissActionMenu()
-                                            copyScriptPath(
-                                                file = script,
-                                                setClipboard = { path ->
-                                                    clipboardManager.setPrimaryClip(
-                                                        ClipData.newPlainText("script_path", path)
-                                                    )
-                                                },
-                                                showConfirmation = {
-                                                    Toast.makeText(
-                                                        context,
-                                                        pathCopiedMessage,
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
-                                            )
-                                        },
-                                        onDelete = viewModel::showDeleteConfirm
+                                        showConfirmation = {
+                                            Toast.makeText(context, pathCopiedMessage, Toast.LENGTH_SHORT).show()
+                                        }
                                     )
-                                }
+                                },
+                                onDelete = viewModel::showDeleteConfirm
                             )
                         }
-                    }
+                    )
                 }
 
                 ScriptSection.SUBSCRIPTIONS -> SubscriptionsContent(
@@ -606,6 +582,7 @@ internal fun copyScriptPath(
 @Composable
 private fun ScriptContentDialog(
     state: ScriptUiState,
+    editorState: SoraEditorState,
     viewModel: ScriptViewModel,
     onOpenExternalEditor: () -> Unit,
     onCopy: (String) -> Unit
@@ -615,8 +592,12 @@ private fun ScriptContentDialog(
         mutableStateOf(detectScriptLanguage(state.editingFilename))
     }
     var languageMenuExpanded by remember(state.editingFilename) { mutableStateOf(false) }
+    val closeContent = {
+        editorState.captureChanges(viewModel::onContentChanged)
+        viewModel.closeContent()
+    }
     Dialog(
-        onDismissRequest = viewModel::closeContent,
+        onDismissRequest = closeContent,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -625,7 +606,7 @@ private fun ScriptContentDialog(
                     Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = viewModel::closeContent) {
+                    IconButton(onClick = closeContent) {
                         Icon(Icons.Default.Close, localizedText("关闭", "Close"))
                     }
                     Text(
@@ -698,7 +679,10 @@ private fun ScriptContentDialog(
                                     enabled = !state.isSavingContent
                                 ) { Text(localizedText("取消", "Cancel")) }
                                 TextButton(
-                                    onClick = viewModel::saveContent,
+                                    onClick = {
+                                        editorState.captureChanges(viewModel::onContentChanged)
+                                        viewModel.saveContent()
+                                    },
                                     enabled = !state.isSavingContent
                                 ) {
                                     Text(
@@ -721,13 +705,6 @@ private fun ScriptContentDialog(
                             TextButton(onClick = viewModel::retryContent) { Text(localizedText("重试", "Retry")) }
                         }
                     }
-                    state.isEditing -> SoraCodeEditor(
-                        value = state.editContent,
-                        languageMode = languageMode,
-                        editable = true,
-                        onValueChange = viewModel::onContentChanged,
-                        modifier = Modifier.fillMaxSize().padding(8.dp)
-                    )
                     state.contentMode == ScriptContentMode.UNAVAILABLE -> Box(
                         Modifier.fillMaxSize().padding(24.dp),
                         contentAlignment = Alignment.Center
@@ -738,10 +715,13 @@ private fun ScriptContentDialog(
                         )
                     }
                     state.contentMode == ScriptContentMode.INLINE -> SoraCodeEditor(
-                        value = state.editContent.ifEmpty { localizedText("（空文件）", "(empty file)") },
+                        state = editorState,
+                        revision = state.editorRevision,
+                        value = state.editContent,
                         languageMode = languageMode,
-                        editable = false,
-                        onValueChange = {},
+                        editable = state.isEditing && !state.isSavingContent,
+                        emptyPreviewText = if (state.isEditing) null else localizedText("（空文件）", "(empty file)"),
+                        onContentSnapshot = viewModel::onContentChanged,
                         modifier = Modifier.fillMaxSize().padding(8.dp)
                     )
                     else -> Column(Modifier.fillMaxSize()) {
@@ -836,77 +816,6 @@ private fun renderContent(state: ScriptUiState): String {
         if (raw.isEmpty()) localizedText("（空文件）", "(empty file)") else wrapLongLines(raw)
     } else {
         raw.ifEmpty { localizedText("（空文件）", "(empty file)") }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun ScriptTreeItem(
-    file: ScriptFile,
-    depth: Int,
-    modifier: Modifier = Modifier,
-    onClick: (ScriptFile) -> Unit,
-    onLongClick: (ScriptFile) -> Unit,
-    actions: @Composable (ScriptFile) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val isDir = file.isDirectory
-    val indent = (depth * 24).dp
-
-    Column(modifier = modifier) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .combinedClickable(
-                    onClick = {
-                        if (isDir) expanded = !expanded
-                        else onClick(file)
-                    },
-                    onLongClick = { onLongClick(file) }
-                )
-                .padding(start = 16.dp + indent, end = 8.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (isDir) {
-                Icon(
-                    if (expanded) Icons.Default.FolderOpen else Icons.Default.Folder,
-                    null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(file.title ?: "--", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                Icon(
-                    if (expanded) Icons.Default.ExpandMore else Icons.Default.ChevronRight,
-                    null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp)
-                )
-            } else {
-                Icon(Icons.Default.Description, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    file.title ?: "--", style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-            }
-            actions(file)
-        }
-        val children = file.children
-        if (isDir && !children.isNullOrEmpty()) {
-            AnimatedVisibility(expanded) {
-                Column {
-                    val sorted = children.sortedWith(
-                        compareByDescending<ScriptFile> { it.isDirectory }.thenBy { it.title }
-                    )
-                    sorted.forEach { child ->
-                        ScriptTreeItem(
-                            file = child,
-                            depth = depth + 1,
-                            onClick = onClick,
-                            onLongClick = onLongClick,
-                            actions = actions
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

@@ -551,19 +551,14 @@ class TaskViewModel @Inject constructor(
                     if (!taskActive && chunk.logStatus.isRunningLogStatus()) {
                         taskActive = true
                     }
-                    val reset = !firstRequest && shouldResetLog(nextOffset, chunk)
-                    val combined = if (firstRequest || reset) {
-                        chunk.content
-                    } else {
-                        renderedContent + chunk.content
+                    val replaceContent = firstRequest || shouldResetLog(nextOffset, chunk)
+                    if (replaceContent || chunk.content.isNotEmpty()) {
+                        val combined = if (replaceContent) chunk.content else renderedContent + chunk.content
+                        val window = combined.boundedUtf8Tail()
+                        renderedContent = window.content
+                        renderedTruncated = (!replaceContent && renderedTruncated) || window.truncated
                     }
-                    val window = combined.boundedUtf8Tail()
-                    renderedContent = window.content
-                    renderedTruncated = if (firstRequest || reset) {
-                        chunk.truncated || window.truncated
-                    } else {
-                        renderedTruncated || chunk.truncated || window.truncated
-                    }
+                    renderedTruncated = renderedTruncated || chunk.truncated
                     nextOffset = chunk.nextOffset
                     drainRemaining = chunk.nextOffset < chunk.total &&
                         (requestedOffset == null || chunk.nextOffset > requestedOffset)

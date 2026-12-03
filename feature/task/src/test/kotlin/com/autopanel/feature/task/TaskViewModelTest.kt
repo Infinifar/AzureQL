@@ -288,6 +288,30 @@ class TaskViewModelTest {
     }
 
     @Test
+    fun `empty live log page preserves text and updates truncation`() = runTest(dispatcher) {
+        val runningTask = TaskInfo(id = 7, status = 0.0)
+        coEvery { repository.getTasks(any(), any(), any(), any()) } returns
+            Result.success(listOf(runningTask) to 1)
+        coEvery { repository.getTaskLogChunk(7, null, 65_536, true) } returns
+            Result.success(TaskLogChunk("start\n", 0, 6, 6, false))
+        coEvery { repository.getTask(7) } returns Result.success(runningTask)
+        coEvery { repository.getTaskLogChunk(7, 6, 65_536, false) } returns
+            Result.success(TaskLogChunk("", 6, 6, 6, true))
+        val viewModel = TaskViewModel(repository, context)
+        advanceUntilIdle()
+
+        viewModel.showLog(runningTask)
+        runCurrent()
+        advanceTimeBy(2_000)
+        runCurrent()
+
+        assertEquals("start\n", viewModel.uiState.value.logContent)
+        assertTrue(viewModel.uiState.value.logTruncated)
+        assertTrue(viewModel.uiState.value.logStreaming)
+        viewModel.dismissLog()
+    }
+
+    @Test
     fun `terminal full log snapshot replaces streamed content without duplication`() = runTest(dispatcher) {
         val runningTask = TaskInfo(id = 7, status = 0.0)
         coEvery { repository.getTasks(any(), any(), any(), any()) } returns

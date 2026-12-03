@@ -53,6 +53,7 @@ data class ScriptUiState(
     val editingFilename: String = "",
     val editingPath: String = "",
     val editContent: String = "",
+    val editorRevision: Long = 0,
     val originalContent: String = "",
     val isEditing: Boolean = false,       // 编辑模式
     val isLoadingContent: Boolean = false,

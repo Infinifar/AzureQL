@@ -1,16 +1,24 @@
 package com.autopanel.feature.script
 
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import com.autopanel.core.model.ScriptFile
 import com.autopanel.core.model.SubscriptionInfo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -44,6 +52,33 @@ class ScriptTreeItemTest {
 
         assertEquals(script, opened)
         assertNull(longPressed)
+    }
+
+    @Test
+    fun expandedDirectoryComposesRowsInTheViewportAndKeepsExpansionWhileScrolling() {
+        val files = List(200) { ScriptFile(title = "task-$it.py") }
+        val folder = ScriptFile(title = "jobs", type = "directory", children = files)
+        val composed = mutableSetOf<String>()
+        composeRule.setContent {
+            MaterialTheme {
+                ScriptTree(
+                    files = listOf(folder),
+                    onClick = {},
+                    onLongClick = {},
+                    modifier = Modifier.height(240.dp).testTag("script-tree"),
+                    actions = { file -> SideEffect { composed += file.title.orEmpty() } }
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("jobs").performClick()
+        composeRule.onNodeWithText("task-0.py").assertIsDisplayed()
+        composeRule.runOnIdle { assertFalse("task-199.py" in composed) }
+
+        composeRule.onNodeWithTag("script-tree").performScrollToKey("file:jobs/task-199.py")
+        composeRule.onNodeWithText("task-199.py").assertIsDisplayed()
+        composeRule.onNodeWithTag("script-tree").performScrollToKey("directory:jobs")
+        composeRule.onNodeWithText("task-0.py").assertIsDisplayed()
     }
 
     @Test
