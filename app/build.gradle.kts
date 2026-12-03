@@ -7,8 +7,8 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
-val appVersionCode = 28
-val appVersionName = "2.3.9"
+val appVersionCode = 29
+val appVersionName = "2.4.0"
 
 fun buildConfigString(value: String): String =
     "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
@@ -95,6 +95,10 @@ androidComponents {
             "src/benchmarkRelease/AndroidManifest.xml"
         )
     }
+}
+
+baselineProfile {
+    saveInSrc = true
 }
 
 dependencies {

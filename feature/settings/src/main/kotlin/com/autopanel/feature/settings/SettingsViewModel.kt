@@ -9,6 +9,7 @@ import com.autopanel.core.data.preferences.LocalAppPreferences
 import com.autopanel.core.data.session.AuthMode
 import com.autopanel.core.data.session.SessionManager
 import com.autopanel.core.domain.ConfigRepository
+import com.autopanel.core.domain.DependencyRepository
 import com.autopanel.core.domain.LogRepository
 import com.autopanel.core.model.AppCreateRequest
 import com.autopanel.core.model.AppInfo
@@ -16,6 +17,7 @@ import com.autopanel.core.model.AppUpdateRequest
 import com.autopanel.core.ui.theme.colorToHex
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,7 +38,8 @@ class SettingsViewModel @Inject constructor(
     private val logRepo: LogRepository,
     private val apiProvider: Provider<AutoPanelApiService>,
     private val sessionManager: SessionManager,
-    private val localAppPreferences: LocalAppPreferences
+    private val localAppPreferences: LocalAppPreferences,
+    private val dependencyRepository: DependencyRepository
 ) : ViewModel() {
 
     private val api: AutoPanelApiService
@@ -53,6 +56,8 @@ class SettingsViewModel @Inject constructor(
 
     private val _events = Channel<SettingsEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
+
+    private var dependencyPrefetch: Job? = null
 
     val darkMode: StateFlow<String> = sessionManager.darkModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), "system")
@@ -146,6 +151,13 @@ class SettingsViewModel @Inject constructor(
                     if (e is CancellationException) throw e
                     Log.w("Settings", "getSystemInfo 失败: ${e.message}")
                 }
+        }
+    }
+
+    fun prefetchDependencies() {
+        if (dependencyPrefetch?.isActive == true) return
+        dependencyPrefetch = viewModelScope.launch {
+            dependencyRepository.loadDependencyList()
         }
     }
 

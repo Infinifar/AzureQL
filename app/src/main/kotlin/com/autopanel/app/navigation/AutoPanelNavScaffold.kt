@@ -162,7 +162,8 @@ fun AutoPanelNavScaffold(onLogout: () -> Unit) {
                             onOpenLogs = { navController.navigate(SystemLogRoute) },
                             onOpenNotifications = { navController.navigate(NotificationSettingsRoute) },
                             onOpenMcp = { navController.navigate(McpRoute) },
-                            clientVersion = BuildConfig.VERSION_NAME
+                            clientVersion = BuildConfig.VERSION_NAME,
+                            isPageVisible = mainPagerState.settledPage == page
                         )
                         else -> error("Unsupported main page: $page")
                     }

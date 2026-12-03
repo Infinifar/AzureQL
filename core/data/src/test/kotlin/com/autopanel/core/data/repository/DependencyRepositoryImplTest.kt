@@ -1,17 +1,24 @@
 package com.autopanel.core.data.repository
 
 import com.autopanel.core.data.remote.AutoPanelApiService
+import com.autopanel.core.data.session.SessionManager
+import com.autopanel.core.data.session.SessionSnapshot
 import com.autopanel.core.model.ApiResponse
 import com.autopanel.core.model.DependencyCreateRequest
 import com.autopanel.core.model.DependencyInfo
 import com.autopanel.core.model.DependencyStatus
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -20,7 +27,140 @@ import javax.inject.Provider
 
 class DependencyRepositoryImplTest {
     private val api = mockk<AutoPanelApiService>()
-    private val repository = DependencyRepositoryImpl(Provider { api })
+    private var activeSession = SessionSnapshot(host = "https://panel.example", username = "alice", token = "session-a")
+    private val sessions = mockk<SessionManager> {
+        every { currentSession } answers { activeSession }
+        coEvery { getSession() } coAnswers { activeSession }
+    }
+    private val repository = DependencyRepositoryImpl(Provider { api }, sessions)
+
+    @Test
+    fun `full snapshot is reused until it expires and survives a failed refresh`() = runTest {
+        var now = 10L
+        val repo = browsingRepository { now }
+        val rows = listOf(DependencyInfo(id = 1, name = "requests"))
+        coEvery { api.getDependencies("", "") } returnsMany listOf(
+            ApiResponse(code = 200, data = rows),
+            ApiResponse(code = 503)
+        )
+
+        assertEquals(rows, repo.loadDependencyList().getOrThrow())
+        assertEquals(rows, repo.loadDependencyList().getOrThrow())
+        coVerify(exactly = 1) { api.getDependencies("", "") }
+
+        now += 120_000L
+        assertEquals(rows, repo.getCachedDependencies())
+        assertTrue(repo.loadDependencyList().isFailure)
+        assertEquals(rows, repo.getCachedDependencies())
+        coVerify(exactly = 2) { api.getDependencies("", "") }
+    }
+
+    @Test
+    fun `snapshots with pending operations expire quickly without retaining embedded logs`() = runTest {
+        var now = 10L
+        val repo = browsingRepository { now }
+        val queued = DependencyInfo(id = 1, status = DependencyStatus.QUEUED, log = listOf("install output"))
+        val installed = queued.copy(status = DependencyStatus.INSTALLED)
+        coEvery { api.getDependencies("", "") } returnsMany listOf(
+            ApiResponse(code = 200, data = listOf(queued)),
+            ApiResponse(code = 200, data = listOf(installed))
+        )
+
+        assertEquals(listOf(queued.copy(log = null)), repo.loadDependencyList().getOrThrow())
+        now += 5_000L
+        assertEquals(listOf(queued.copy(log = null)), repo.getCachedDependencies())
+        assertEquals(listOf(installed.copy(log = null)), repo.loadDependencyList().getOrThrow())
+        coVerify(exactly = 2) { api.getDependencies("", "") }
+    }
+
+    @Test
+    fun `session lookup failure does not throw or make a network request`() = runTest {
+        val repo = browsingRepository()
+        val failure = IllegalStateException("could not read session")
+        coEvery { sessions.getSession() } throws failure
+
+        assertSame(failure, repo.loadDependencyList().exceptionOrNull())
+        coVerify(exactly = 0) { api.getDependencies(any(), any()) }
+    }
+
+    @Test
+    fun `overlapping preload and open coalesce and force bypasses freshness`() = runTest {
+        val repo = browsingRepository()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val rows = listOf(DependencyInfo(id = 1, name = "requests"))
+        coEvery { api.getDependencies("", "") } coAnswers {
+            entered.complete(Unit)
+            release.await()
+            ApiResponse(code = 200, data = rows)
+        }
+
+        val preload = async { repo.loadDependencyList() }
+        entered.await()
+        val page = async { repo.loadDependencyList() }
+        preload.cancel()
+        release.complete(Unit)
+
+        assertEquals(rows, page.await().getOrThrow())
+        coVerify(exactly = 1) { api.getDependencies("", "") }
+        assertEquals(rows, repo.loadDependencyList(forceRefresh = true).getOrThrow())
+        coVerify(exactly = 2) { api.getDependencies("", "") }
+    }
+
+    @Test
+    fun `account change rejects the previous account in-flight snapshot`() = runTest {
+        val repo = browsingRepository()
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val previousRows = listOf(DependencyInfo(id = 1, name = "first-account"))
+        val currentRows = listOf(DependencyInfo(id = 2, name = "second-account"))
+        coEvery { api.getDependencies("", "") } coAnswers {
+            if (activeSession.username == "alice") {
+                entered.complete(Unit)
+                release.await()
+                ApiResponse(code = 200, data = previousRows)
+            } else {
+                ApiResponse(code = 200, data = currentRows)
+            }
+        }
+
+        val previous = async { repo.loadDependencyList() }
+        entered.await()
+        activeSession = activeSession.copy(username = "bob", token = "session-b")
+        assertNull(repo.getCachedDependencies())
+        assertEquals(currentRows, repo.loadDependencyList().getOrThrow())
+        release.complete(Unit)
+
+        assertTrue(previous.await().isFailure)
+        assertEquals(currentRows, repo.getCachedDependencies())
+    }
+
+    @Test
+    fun `successful mutation invalidates both cached and in-flight snapshots`() = runTest {
+        val repo = browsingRepository()
+        val before = listOf(DependencyInfo(id = 1, name = "requests"))
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        coEvery { api.getDependencies("", "") } returns ApiResponse(code = 200, data = before)
+        coEvery { api.deleteDependencies(listOf(1)) } returns ApiResponse(code = 200, data = emptyList())
+        repo.loadDependencyList().getOrThrow()
+        coEvery { api.getDependencies("", "") } coAnswers {
+            entered.complete(Unit)
+            release.await()
+            ApiResponse(code = 200, data = before)
+        }
+
+        val previous = async { repo.loadDependencyList(forceRefresh = true) }
+        entered.await()
+        repo.deleteDependencies(listOf(1)).getOrThrow()
+        assertNull(repo.getCachedDependencies())
+
+        coEvery { api.getDependencies("", "") } returns ApiResponse(code = 200, data = emptyList())
+        assertEquals(emptyList<DependencyInfo>(), repo.loadDependencyList().getOrThrow())
+        release.complete(Unit)
+        previous.await()
+        assertEquals(emptyList<DependencyInfo>(), repo.getCachedDependencies())
+    }
 
     @Test
     fun `add maps linux type to official numeric code and returns queued record`() = runTest {
@@ -83,4 +223,7 @@ class DependencyRepositoryImplTest {
             assertSame(cancellation, actual)
         }
     }
+
+    private fun TestScope.browsingRepository(nowMillis: () -> Long = { 0L }) =
+        DependencyRepositoryImpl(Provider { api }, sessions, backgroundScope, nowMillis)
 }

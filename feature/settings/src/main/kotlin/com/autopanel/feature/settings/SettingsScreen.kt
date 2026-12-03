@@ -83,6 +83,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,6 +136,7 @@ fun SettingsScreen(
     onOpenNotifications: () -> Unit,
     onOpenMcp: () -> Unit,
     clientVersion: String,
+    isPageVisible: Boolean = true,
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -150,6 +152,10 @@ fun SettingsScreen(
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showThemeColorDialog by remember { mutableStateOf(false) }
     var showDarkModeDialog by remember { mutableStateOf(false) }
+
+    if (isPageVisible) {
+        SideEffect(viewModel) { viewModel.prefetchDependencies() }
+    }
 
     fun copyToClipboard(label: String, value: String?) {
         val v = value ?: return

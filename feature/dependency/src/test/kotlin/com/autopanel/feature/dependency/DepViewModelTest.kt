@@ -3,6 +3,7 @@ package com.autopanel.feature.dependency
 import com.autopanel.core.domain.DependencyRepository
 import com.autopanel.core.model.DependencyInfo
 import com.autopanel.core.model.DependencyStatus
+import com.autopanel.core.model.DependencyType
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -32,12 +33,59 @@ class DepViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        coEvery { repository.getDependencies(any(), any()) } returns Result.success(emptyList())
+        coEvery { repository.getCachedDependencies() } returns null
+        coEvery { repository.loadDependencyList(any()) } returns Result.success(emptyList())
     }
 
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `name and type filters reuse the loaded list without new server queries`() = runTest(dispatcher) {
+        val node = DependencyInfo(id = 1, name = "request", type = 0)
+        val python = DependencyInfo(id = 2, name = "requests", type = 1)
+        val otherPython = DependencyInfo(id = 3, name = "numpy", type = 1)
+        coEvery { repository.loadDependencyList(any()) } returns Result.success(listOf(node, python, otherPython))
+        val viewModel = DepViewModel(repository)
+        advanceUntilIdle()
+
+        viewModel.onSearch("REQUEST")
+        viewModel.setTypeFilter(DependencyType.PYTHON)
+        advanceUntilIdle()
+
+        assertEquals(listOf(python), viewModel.uiState.value.deps)
+        coVerify(exactly = 1) { repository.loadDependencyList(any()) }
+    }
+
+    @Test
+    fun `cached list stays visible during revalidation and pull to refresh`() = runTest(dispatcher) {
+        val cached = listOf(DependencyInfo(id = 1, name = "cached"))
+        val updated = listOf(DependencyInfo(id = 2, name = "updated"))
+        val initialResponse = CompletableDeferred<Result<List<DependencyInfo>>>()
+        val pullResponse = CompletableDeferred<Result<List<DependencyInfo>>>()
+        coEvery { repository.getCachedDependencies() } returns cached
+        coEvery { repository.loadDependencyList(false) } coAnswers { initialResponse.await() }
+        coEvery { repository.loadDependencyList(true) } coAnswers { pullResponse.await() }
+
+        val viewModel = DepViewModel(repository)
+        runCurrent()
+        assertEquals(cached, viewModel.uiState.value.deps)
+        assertFalse(viewModel.uiState.value.isLoading)
+
+        initialResponse.complete(Result.failure(IllegalStateException("Unavailable")))
+        runCurrent()
+        assertEquals(cached, viewModel.uiState.value.deps)
+
+        viewModel.refresh()
+        runCurrent()
+        assertEquals(cached, viewModel.uiState.value.deps)
+        assertTrue(viewModel.uiState.value.isRefreshing)
+        pullResponse.complete(Result.success(updated))
+        advanceUntilIdle()
+        assertEquals(updated, viewModel.uiState.value.deps)
+        assertFalse(viewModel.uiState.value.isRefreshing)
     }
 
     @Test
@@ -82,7 +130,7 @@ class DepViewModelTest {
         val queued = installedBefore.copy(status = DependencyStatus.QUEUED)
         val installing = queued.copy(status = DependencyStatus.INSTALLING)
         val installed = queued.copy(status = DependencyStatus.INSTALLED)
-        coEvery { repository.getDependencies(any(), any()) } returnsMany listOf(
+        coEvery { repository.loadDependencyList(any()) } returnsMany listOf(
             Result.success(listOf(installedBefore)),
             Result.success(listOf(installing)),
             Result.success(listOf(installed))
@@ -106,7 +154,7 @@ class DepViewModelTest {
         val queued = installedBefore.copy(status = DependencyStatus.QUEUED)
         val installing = queued.copy(status = DependencyStatus.INSTALLING)
         val failed = queued.copy(status = DependencyStatus.INSTALL_FAILED)
-        coEvery { repository.getDependencies(any(), any()) } returnsMany listOf(
+        coEvery { repository.loadDependencyList(any()) } returnsMany listOf(
             Result.success(listOf(installedBefore)),
             Result.success(listOf(installing)),
             Result.success(listOf(failed))
@@ -120,7 +168,7 @@ class DepViewModelTest {
         advanceUntilIdle()
 
         assertEquals(DependencyStatus.INSTALL_FAILED, viewModel.uiState.value.deps.single().status)
-        coVerify(exactly = 3) { repository.getDependencies(any(), any()) }
+        coVerify(exactly = 3) { repository.loadDependencyList(any()) }
     }
 
     @Test
@@ -128,7 +176,7 @@ class DepViewModelTest {
         val installed = DependencyInfo(id = 44, name = "undeletable", status = DependencyStatus.INSTALLED)
         val deleting = installed.copy(status = DependencyStatus.UNINSTALLING)
         val failed = installed.copy(status = DependencyStatus.UNINSTALL_FAILED)
-        coEvery { repository.getDependencies(any(), any()) } returnsMany listOf(
+        coEvery { repository.loadDependencyList(any()) } returnsMany listOf(
             Result.success(listOf(installed)),
             Result.success(listOf(deleting)),
             Result.success(listOf(failed))
@@ -142,7 +190,7 @@ class DepViewModelTest {
         advanceUntilIdle()
 
         assertEquals(DependencyStatus.UNINSTALL_FAILED, viewModel.uiState.value.deps.single().status)
-        coVerify(exactly = 3) { repository.getDependencies(any(), any()) }
+        coVerify(exactly = 3) { repository.loadDependencyList(any()) }
     }
 
     @Test
@@ -184,13 +232,13 @@ class DepViewModelTest {
 
         assertFalse(viewModel.uiState.value.isMutating)
         assertEquals(DepEvent.Message("重新安装失败: queue rejected"), viewModel.events.first())
-        coVerify(exactly = 1) { repository.getDependencies(any(), any()) }
+        coVerify(exactly = 1) { repository.loadDependencyList(any()) }
     }
 
     @Test
     fun `queued dependency rejects repeat item operations`() = runTest(dispatcher) {
         val queued = DependencyInfo(id = 11, name = "queued", status = DependencyStatus.QUEUED)
-        coEvery { repository.getDependencies(any(), any()) } returns Result.success(listOf(queued))
+        coEvery { repository.loadDependencyList(any()) } returns Result.success(listOf(queued))
         val viewModel = DepViewModel(repository)
         advanceUntilIdle()
 
@@ -232,7 +280,7 @@ class DepViewModelTest {
     fun `batch operation excludes dependencies that are already active`() = runTest(dispatcher) {
         val queued = DependencyInfo(id = 11, name = "queued", status = DependencyStatus.QUEUED)
         val installed = DependencyInfo(id = 12, name = "installed", status = DependencyStatus.INSTALLED)
-        coEvery { repository.getDependencies(any(), any()) } returns Result.success(listOf(queued, installed))
+        coEvery { repository.loadDependencyList(any()) } returns Result.success(listOf(queued, installed))
         coEvery { repository.reinstallDependencies(listOf(12)) } returns Result.success(
             listOf(installed.copy(status = DependencyStatus.QUEUED))
         )

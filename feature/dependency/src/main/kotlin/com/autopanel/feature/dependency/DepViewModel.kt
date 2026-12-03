@@ -4,8 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.autopanel.core.domain.DependencyRepository
 import com.autopanel.core.model.DependencyInfo
-import com.autopanel.core.model.boundedUtf8Tail
 import com.autopanel.core.model.DependencyStatus
+import com.autopanel.core.model.DependencyType
+import com.autopanel.core.model.boundedUtf8Tail
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.net.URLDecoder
 import javax.inject.Inject
 
 @HiltViewModel
@@ -23,45 +25,48 @@ class DepViewModel @Inject constructor(
     private val depRepo: DependencyRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(DepUiState())
+    private val _uiState = MutableStateFlow(DepUiState(isLoading = true))
     val uiState: StateFlow<DepUiState> = _uiState.asStateFlow()
 
     private val _events = Channel<DepEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
+    private var dependencies: List<DependencyInfo>? = null
+    private var loadJob: Job? = null
     private var statusPollJob: Job? = null
 
     init { loadDeps() }
 
-    fun loadDeps() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshing = true, isLoading = true) }
-            val s = _uiState.value
-            depRepo.getDependencies(search = s.searchQuery, type = s.typeFilter)
-                .onSuccess { list ->
-                    _uiState.update {
-                        it.copy(deps = list, isRefreshing = false, isLoading = false)
+    private fun loadDeps(forceRefresh: Boolean = false) {
+        if (loadJob?.isActive == true) return
+        loadJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = dependencies == null, isRefreshing = forceRefresh) }
+            try {
+                if (dependencies == null) {
+                    depRepo.getCachedDependencies()?.let { cached ->
+                        showDependencies(cached)
+                        _uiState.update { it.copy(isLoading = false) }
                     }
                 }
-                .onFailure { e ->
-                    _uiState.update {
-                        it.copy(isRefreshing = false, isLoading = false)
-                    }
-                    _events.trySend(DepEvent.Message(e.message ?: "加载失败"))
-                }
+                depRepo.loadDependencyList(forceRefresh)
+                    .onSuccess(::showDependencies)
+                    .onFailure { e -> _events.trySend(DepEvent.Message(e.message ?: "加载失败")) }
+            } finally {
+                _uiState.update { it.copy(isLoading = false, isRefreshing = false) }
+            }
         }
     }
 
-    fun refresh() = loadDeps()
+    fun refresh() = loadDeps(forceRefresh = true)
 
     fun onSearch(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
-        loadDeps()
+        _uiState.update { state -> state.copy(searchQuery = query).withFilteredDependencies() }
     }
 
     fun setTypeFilter(type: String) {
-        _uiState.update { it.copy(typeFilter = if (it.typeFilter == type) "" else type) }
-        loadDeps()
+        _uiState.update { state ->
+            state.copy(typeFilter = if (state.typeFilter == type) "" else type).withFilteredDependencies()
+        }
     }
 
     fun toggleBatchMode() {
@@ -295,17 +300,31 @@ class DepViewModel @Inject constructor(
         }
     }
 
+    private fun showDependencies(list: List<DependencyInfo>) {
+        dependencies = list
+        _uiState.update { it.withFilteredDependencies() }
+    }
+
+    private fun DepUiState.withFilteredDependencies(): DepUiState {
+        val list = dependencies ?: return this
+        if (searchQuery.isEmpty() && typeFilter.isEmpty()) return copy(deps = list)
+        val type = typeFilter.takeIf(String::isNotEmpty)?.let(DependencyType::toCode)
+        val matchesName = dependencyNameFilter(searchQuery)
+        return copy(deps = list.filter { (type == null || it.type == type) && matchesName(it.name.orEmpty()) })
+    }
+
     private fun mergeDependencies(updates: List<DependencyInfo>) {
-        if (updates.isEmpty()) return
-        val updatesById = updates.mapNotNull { item -> item.id?.let { it to item } }.toMap()
-        _uiState.update { state ->
-            val existingIds = state.deps.mapNotNull(DependencyInfo::id).toSet()
-            state.copy(
-                deps = state.deps.map { dependency ->
-                    dependency.id?.let(updatesById::get) ?: dependency
-                } + updates.filter { it.id !in existingIds }
-            )
+        loadJob?.cancel()
+        val current = dependencies
+        if (current == null || updates.isEmpty()) {
+            loadDeps(forceRefresh = true)
+            return
         }
+        val updatesById = updates.mapNotNull { item -> item.id?.let { it to item } }.toMap()
+        val existingIds = current.mapNotNull(DependencyInfo::id).toSet()
+        showDependencies(current.map { dependency ->
+            dependency.id?.let(updatesById::get) ?: dependency
+        } + updates.filter { it.id !in existingIds })
     }
 
     private fun startStatusPolling(ids: Set<Int>) {
@@ -314,10 +333,9 @@ class DepViewModel @Inject constructor(
         statusPollJob = viewModelScope.launch {
             repeat(DEPENDENCY_STATUS_POLL_ATTEMPTS) {
                 delay(DEPENDENCY_STATUS_POLL_DELAY_MS)
-                val state = _uiState.value
-                val result = depRepo.getDependencies(state.searchQuery, state.typeFilter)
+                val result = depRepo.loadDependencyList(forceRefresh = true)
                 val dependencies = result.getOrNull() ?: return@repeat
-                _uiState.update { it.copy(deps = dependencies) }
+                showDependencies(dependencies)
                 val tracked = dependencies.filter { it.id?.let(ids::contains) == true }
                 if (tracked.isEmpty() || tracked.none(DependencyInfo::isOperationActive)) {
                     return@launch
@@ -332,5 +350,28 @@ class DepViewModel @Inject constructor(
     private companion object {
         const val DEPENDENCY_STATUS_POLL_ATTEMPTS = 300
         const val DEPENDENCY_STATUS_POLL_DELAY_MS = 1_000L
+    }
+}
+
+private fun dependencyNameFilter(query: String): (String) -> Boolean {
+    if (query.isEmpty()) return { true }
+    // QingLong searches with LIKE and also matches URL-encoded dependency names.
+    val patterns = query.takeIf { '%' in it || '_' in it }?.split('%')?.filter(String::isNotEmpty)
+        ?.map { segment ->
+            val pattern = segment.split('_').joinToString(".") { Regex.escape(it) }
+            Regex(pattern, setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        }
+    fun matches(value: String): Boolean {
+        if (patterns == null) return value.contains(query, ignoreCase = true)
+        var offset = 0
+        for (pattern in patterns) {
+            offset = (pattern.find(value, offset) ?: return false).range.last + 1
+        }
+        return true
+    }
+    return { name ->
+        matches(name) || ('%' in name && runCatching {
+            matches(URLDecoder.decode(name.replace("+", "%2B"), Charsets.UTF_8.name()))
+        }.getOrDefault(false))
     }
 }

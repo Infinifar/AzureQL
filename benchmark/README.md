@@ -117,6 +117,21 @@ gradlew :benchmark:connectedCheck
 gradlew :app:generateBaselineProfile
 ```
 
+## 更新应用的 Release Profile
+
+使用 Android 13 及以上的测试设备或模拟器采集规则。冷启动场景可以从登录页或已登录的首页采集。要同时采集主导航和脚本目录滚动，先用测试账户登录，并传入已存在的脚本目录。
+
+```bash
+./gradlew :app:generateReleaseBaselineProfile \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.autopanel.benchmark.BaselineProfileGenerator \
+  '-Pandroid.testInstrumentationRunnerArguments.azureql.benchmark.scriptDirectory=实际目录名'
+./gradlew :app:assembleRelease
+```
+
+生成的文件保存在 `app/src/release/generated/baselineProfiles/`，筛选范围为 `com.autopanel`。启动场景生成 Startup Profile，导航和滚动只进入 Baseline Profile。提交更新后的两份规则文件后，普通 Release 构建直接使用它们。
+
+验证成品时，从 APK 提取 `assets/dexopt/baseline.prof`，用 Android SDK 的 `profgen dumpProfile` 结合该 APK 和同次构建的 `app/build/outputs/mapping/release/mapping.txt` 解码。检查解码结果中有应用类和方法，例如 `MainActivity.onCreate`。详见 [Android Profgen 文档](https://developer.android.com/topic/performance/baselineprofiles/manually-create-measure#dump-the-contents-of-a-binary-profile)。
+
 ## Android Studio 运行
 
 项目已保存两个共享 Run/Debug Configuration：

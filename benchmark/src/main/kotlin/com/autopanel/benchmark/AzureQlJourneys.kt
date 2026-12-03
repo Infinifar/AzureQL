@@ -60,6 +60,17 @@ internal class AzureQlJourneys private constructor(
         device.waitForIdle()
     }
 
+    /** Waits for the first usable screen. Returns true when the app started on Home. */
+    fun awaitStartupDestination(): Boolean {
+        val deadline = SystemClock.uptimeMillis() + UI_TIMEOUT_MS
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (isBottomDestinationVisible("首页")) return true
+            if (findText("账号登录", "Sign in") != null) return false
+            SystemClock.sleep(STATE_POLL_MS)
+        }
+        error("AzureQL startup did not reach Home or Sign in. Unlock the app before collecting profiles.")
+    }
+
     /** Dismisses a dialog/nested route left by the previous iteration, then selects Home. */
     fun returnToHome() {
         repeat(MAX_BACK_NAVIGATION_ATTEMPTS) {
@@ -72,12 +83,14 @@ internal class AzureQlJourneys private constructor(
         error("Could not return to AzureQL Home; ensure a saved benchmark account is logged in")
     }
 
-    fun switchPrimaryTabs() {
+    fun switchPrimaryTabs(openDependenciesFromSettings: Boolean = true) {
         openBottomTab("任务", "Tasks")
-        openBottomTab("环境", "Environment")
+        openBottomTab("环境", "Vars")
         openBottomTab("设置", "Settings")
-        openSettingsRow("依赖管理", "Dependencies")
-        device.pressBack()
+        if (openDependenciesFromSettings) {
+            openSettingsRow("依赖管理", "Dependencies")
+            device.pressBack()
+        }
         openBottomTab("脚本", "Scripts")
     }
 

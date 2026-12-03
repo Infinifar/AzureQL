@@ -256,11 +256,6 @@ fun DepScreen(
             onRefresh = viewModel::refresh,
             modifier = Modifier.padding(padding)
         ) {
-            if (state.deps.isEmpty() && !state.isLoading) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(localizedText("暂无依赖", "No dependencies"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
@@ -276,6 +271,15 @@ fun DepScreen(
                         onDelete = { viewModel.requestDelete(dep) },
                         onShowLog = { viewModel.showLog(dep) }
                     )
+                }
+            }
+            if (state.deps.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (state.isLoading) {
+                        CircularProgressIndicator()
+                    } else {
+                        Text(localizedText("暂无依赖", "No dependencies"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }

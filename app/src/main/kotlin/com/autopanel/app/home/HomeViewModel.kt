@@ -221,6 +221,7 @@ class HomeViewModel @Inject constructor(
             it.copy(
                 resultKind = kind,
                 resultTasks = emptyList(),
+                isResultDetailsLoading = true,
                 resultDetailsError = null
             )
         }
@@ -241,15 +242,14 @@ class HomeViewModel @Inject constructor(
     }
 
     fun refreshResultDetails() {
-        _uiState.value.resultKind?.let(::loadResultDetails)
+        val kind = _uiState.value.resultKind ?: return
+        _uiState.update { it.copy(isResultDetailsLoading = true, resultDetailsError = null) }
+        loadResultDetails(kind)
     }
 
     private fun loadResultDetails(kind: DashboardResultKind) {
         resultDetailsJob?.cancel()
         resultDetailsJob = viewModelScope.launch {
-            _uiState.update {
-                it.copy(isResultDetailsLoading = true, resultDetailsError = null)
-            }
             val result = when (kind) {
                 DashboardResultKind.SUCCESS -> dashboardRepo.getTodaySuccesses()
                 DashboardResultKind.FAILURE -> dashboardRepo.getTodayFailures()

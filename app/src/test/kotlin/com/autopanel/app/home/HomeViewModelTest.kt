@@ -16,14 +16,19 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -152,5 +157,34 @@ class HomeViewModelTest {
         assertEquals(tasks, viewModel.uiState.value.resultTasks)
         coVerify(exactly = 1) { repository.getTodaySuccesses() }
         coVerify(exactly = 0) { repository.getTodayFailures() }
+    }
+
+    @Test
+    fun `failure details open in loading state and dismiss cancels the request`() = runTest(dispatcher) {
+        coEvery { repository.getTrend(7) } returns Result.success(emptyList())
+        var cancelled = false
+        coEvery { repository.getTodayFailures() } coAnswers {
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled = true
+            }
+        }
+        val viewModel = HomeViewModel(repository, sessionManager)
+        advanceUntilIdle()
+
+        viewModel.showResultDetails(DashboardResultKind.FAILURE)
+
+        assertEquals(DashboardResultKind.FAILURE, viewModel.uiState.value.resultKind)
+        assertTrue(viewModel.uiState.value.isResultDetailsLoading)
+        runCurrent()
+        coVerify(exactly = 1) { repository.getTodayFailures() }
+
+        viewModel.dismissResultDetails()
+        runCurrent()
+
+        assertTrue(cancelled)
+        assertNull(viewModel.uiState.value.resultKind)
+        assertFalse(viewModel.uiState.value.isResultDetailsLoading)
     }
 }

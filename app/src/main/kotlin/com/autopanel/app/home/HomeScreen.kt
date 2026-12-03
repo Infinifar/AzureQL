@@ -21,14 +21,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -647,29 +648,33 @@ private fun DashboardResultDialog(
             Text(localizedText(if (isSuccess) "今日成功" else "今日失败", if (isSuccess) "Succeeded today" else "Failed today"))
         },
         text = {
-            when {
-                isLoading && tasks.isEmpty() -> Box(
-                    modifier = Modifier.fillMaxWidth().height(160.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-                error != null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(error, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = onRetry) {
-                        Text(localizedText("重试", "Retry"))
+            // Keep the dialog centered at the same size while its content changes.
+            Box(
+                modifier = Modifier.fillMaxWidth().height(360.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    isLoading && tasks.isEmpty() -> CircularProgressIndicator()
+                    error != null -> Column(
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(error, color = MaterialTheme.colorScheme.error)
+                        TextButton(onClick = onRetry) {
+                            Text(localizedText("重试", "Retry"))
+                        }
                     }
-                }
-                tasks.isEmpty() -> Text(
-                    localizedText("今天暂无相关任务", "No matching tasks today"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(tasks, key = { it.id }) { task ->
-                        DashboardResultRow(task = task, isSuccess = isSuccess)
+                    tasks.isEmpty() -> Text(
+                        localizedText("今天暂无相关任务", "No matching tasks today"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    else -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(tasks, key = { it.id }) { task ->
+                            DashboardResultRow(task = task, isSuccess = isSuccess)
+                        }
                     }
                 }
             }
