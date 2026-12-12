@@ -264,6 +264,8 @@ fun LoginScreen(
                             arrayOf(
                                 "application/x-x509-ca-cert",
                                 "application/pkix-cert",
+                                "application/x-pem-file",
+                                "application/pem-certificate-chain",
                                 "application/octet-stream",
                                 "text/plain"
                             )
