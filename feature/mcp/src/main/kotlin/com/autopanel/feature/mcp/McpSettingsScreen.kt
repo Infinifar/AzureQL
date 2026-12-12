@@ -119,7 +119,8 @@ fun McpSettingsScreen(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted -> if (granted) viewModel.startService() }
-    val startService = {
+    val startService = start@{
+        if (!viewModel.canStartService()) return@start
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -164,7 +165,7 @@ fun McpSettingsScreen(
     val setLocalNetworkAccess: (Boolean) -> Unit = { enabled ->
         if (!enabled) {
             viewModel.setLocalNetworkAccess(false)
-        } else {
+        } else if (viewModel.checkLocalNetworkAccess()) {
             context.findActivity()?.let { activity ->
                 DeviceAuthenticator.authenticate(
                     activity = activity,

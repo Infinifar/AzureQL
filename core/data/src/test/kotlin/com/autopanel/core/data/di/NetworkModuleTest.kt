@@ -1,6 +1,7 @@
 package com.autopanel.core.data.di
 
 import com.autopanel.core.data.remote.AutoPanelApiService
+import com.autopanel.core.data.remote.LocalNetworkAccess
 import com.autopanel.core.data.session.SessionManager
 import com.autopanel.core.data.session.SessionSnapshot
 import io.mockk.every
@@ -18,6 +19,8 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class NetworkModuleTest {
+    private val localNetworkAccess = LocalNetworkAccess(false, { false }, { false }, { false })
+
     @Test
     fun `authenticated http 401 expires local token`() {
         val sessionManager = mockk<SessionManager>()
@@ -36,7 +39,7 @@ class NetworkModuleTest {
                 .build()
         }
 
-        NetworkModule.provideOkHttpClient(sessionManager).interceptors.first().intercept(chain)
+        NetworkModule.provideOkHttpClient(sessionManager, localNetworkAccess).interceptors.first().intercept(chain)
 
         assertEquals("Bearer expired-token", sentRequest.captured.header("Authorization"))
         verify(exactly = 1) { sessionManager.expireSessionFromNetwork() }
@@ -62,7 +65,7 @@ class NetworkModuleTest {
                 .build()
         }
 
-        NetworkModule.provideOkHttpClient(sessionManager).interceptors.first().intercept(chain)
+        NetworkModule.provideOkHttpClient(sessionManager, localNetworkAccess).interceptors.first().intercept(chain)
 
         assertNull(sentRequest.captured.header("Authorization"))
         assertNull(sentRequest.captured.header(AutoPanelApiService.NO_AUTH_HEADER))

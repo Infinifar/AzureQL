@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import com.autopanel.core.data.remote.LocalNetworkAccess
+import com.autopanel.core.mcp.McpNetworkAccess
 import com.autopanel.core.mcp.McpServerEngine
 import com.autopanel.core.mcp.McpServerState
 import com.autopanel.core.mcp.McpServerSettingsStore
@@ -35,6 +37,7 @@ class McpForegroundService : Service() {
     @Inject lateinit var engine: McpServerEngine
     @Inject lateinit var operationManager: McpOperationManager
     @Inject lateinit var serverSettingsStore: McpServerSettingsStore
+    @Inject lateinit var localNetworkAccess: LocalNetworkAccess
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var operationObserver: Job? = null
@@ -51,7 +54,12 @@ class McpForegroundService : Service() {
         if (engine.state.value !is McpServerState.Running && engine.state.value != McpServerState.Starting) {
             serviceScope.launch {
                 try {
-                    engine.start(serverSettingsStore.settings.value.toServerConfig())
+                    val config = serverSettingsStore.settings.value.toServerConfig()
+                    if (config.networkAccess == McpNetworkAccess.LOCAL_NETWORK && !localNetworkAccess.checkOrNotify()) {
+                        stopSelf(startId)
+                        return@launch
+                    }
+                    engine.start(config)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {

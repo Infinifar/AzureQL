@@ -18,6 +18,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":core:data"))
     implementation(project(":core:mcp"))
     implementation(project(":core:ui"))
 

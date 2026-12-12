@@ -55,6 +55,11 @@ private val englishTransientPluralRules = listOf(
 )
 
 private val messageReplacements = listOf(
+    "请允许 AzureQL 访问局域网后重试" to "Allow AzureQL to access your local network, then try again",
+    "恢复请求已提交，请允许 AzureQL 访问局域网后检查服务器状态" to
+        "Restore was submitted. Allow AzureQL to access your local network, then check the server status",
+    "恢复请求可能已提交，请检查服务器状态后再操作" to
+        "Restore may have been submitted. Check the server status before trying again",
     "青龙服务端测试通知失败" to "QingLong test notification failed",
     "服务器地址未设置" to "The server address is not set",
     "网络请求失败" to "Network request failed",

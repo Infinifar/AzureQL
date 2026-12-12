@@ -1,5 +1,7 @@
 package com.autopanel.feature.backup
 
+import com.autopanel.core.data.remote.LocalNetworkAccess
+import com.autopanel.core.data.remote.LocalNetworkPermissionException
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -324,6 +326,7 @@ internal class AwsV4Signer @Inject constructor() {
 internal class S3HttpException(val statusCode: Int) : Exception("HTTP $statusCode")
 
 internal fun s3FailureMessage(error: Throwable?, fallback: String): String = when (error) {
+    is LocalNetworkPermissionException -> error.message.orEmpty()
     is S3HttpException -> when (error.statusCode) {
         301, 307 -> "S3 区域不匹配，请检查区域设置"
         400 -> "S3 请求无效，请检查端点、区域与路径样式"
@@ -445,12 +448,13 @@ internal object S3NetworkModule {
     @Provides
     @Singleton
     @S3HttpClient
-    fun provideS3HttpClient(): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(2, TimeUnit.HOURS)
-        .writeTimeout(2, TimeUnit.HOURS)
-        .followRedirects(false)
-        .build()
+    fun provideS3HttpClient(localNetworkAccess: LocalNetworkAccess): OkHttpClient =
+        localNetworkAccess.configure(OkHttpClient.Builder())
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(2, TimeUnit.HOURS)
+            .writeTimeout(2, TimeUnit.HOURS)
+            .followRedirects(false)
+            .build()
 }
 
 @Module

@@ -1,5 +1,8 @@
 package com.autopanel.feature.mcp
 
+import com.autopanel.core.data.remote.LocalNetworkAccess
+import io.mockk.every
+import io.mockk.mockk
 import com.autopanel.core.mcp.McpServerConfig
 import com.autopanel.core.mcp.McpServerEngine
 import com.autopanel.core.mcp.McpServerState
@@ -27,6 +30,7 @@ import com.autopanel.core.domain.ActiveAccountIdentityProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -41,7 +45,8 @@ class McpSettingsViewModelTest {
             FakeServerSettingsStore(),
             McpAgentManager(FakeAgentStore(), FakeAccountProvider()),
             FakeOperationManager(),
-            FakeAuditReader()
+            FakeAuditReader(),
+            mockk<LocalNetworkAccess>()
         )
 
         engine.mutableState.value = McpServerState.Running("http://127.0.0.1:18765/mcp")
@@ -51,6 +56,28 @@ class McpSettingsViewModelTest {
         assertEquals(engine.mutableState.value, viewModel.state.value)
         assertTrue(controller.started)
         assertTrue(controller.stopped)
+    }
+
+    @Test
+    fun `saved LAN mode blocks starting MCP until access is granted`() {
+        val controller = FakeController()
+        val access = mockk<LocalNetworkAccess>()
+        every { access.checkOrNotify() } returns false
+        val viewModel = McpSettingsViewModel(
+            FakeEngine(),
+            controller,
+            FakeServerSettingsStore(McpServerSettings(McpNetworkAccess.LOCAL_NETWORK)),
+            McpAgentManager(FakeAgentStore(), FakeAccountProvider()),
+            FakeOperationManager(),
+            FakeAuditReader(),
+            access
+        )
+
+        viewModel.startService()
+        assertFalse(controller.started)
+        every { access.checkOrNotify() } returns true
+        viewModel.startService()
+        assertTrue(controller.started)
     }
 }
 
@@ -72,8 +99,8 @@ private class FakeAgentStore : McpAgentStore {
     override suspend fun revoke(agentId: McpAgentId) = Unit
 }
 
-private class FakeServerSettingsStore : McpServerSettingsStore {
-    private val mutableSettings = MutableStateFlow(McpServerSettings())
+private class FakeServerSettingsStore(initial: McpServerSettings = McpServerSettings()) : McpServerSettingsStore {
+    private val mutableSettings = MutableStateFlow(initial)
     override val settings: StateFlow<McpServerSettings> = mutableSettings
     override suspend fun setNetworkAccess(networkAccess: McpNetworkAccess) {
         mutableSettings.value = McpServerSettings(networkAccess)

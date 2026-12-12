@@ -2,6 +2,7 @@ package com.autopanel.core.data.di
 
 import com.autopanel.core.data.remote.AutoPanelApiService
 import com.autopanel.core.data.remote.AutoPanelRetrofitClient
+import com.autopanel.core.data.remote.LocalNetworkAccess
 import com.autopanel.core.data.session.SessionManager
 import dagger.Module
 import dagger.Provides
@@ -26,8 +27,8 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(sessionManager: SessionManager): OkHttpClient {
-        return OkHttpClient.Builder()
+    fun provideOkHttpClient(sessionManager: SessionManager, localNetworkAccess: LocalNetworkAccess): OkHttpClient {
+        return localNetworkAccess.configure(OkHttpClient.Builder())
             .addInterceptor { chain ->
                 val original = chain.request()
                 val token = sessionManager.currentSession.token

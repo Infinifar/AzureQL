@@ -1,5 +1,6 @@
 package com.autopanel.feature.backup
 
+import com.autopanel.core.data.remote.LocalNetworkPermissionException
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
@@ -111,6 +112,31 @@ class WebDavBackupStorageTest {
             server.takeRequest().also { request ->
                 assertEquals("DELETE", request.method)
                 assertEquals("/dav/AzureQL/azureql_backup_failed.tgz", request.path)
+            }
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
+    fun `denied uploads send neither directory creation nor cleanup requests`() = runTest {
+        val source = File.createTempFile("webdav-denied-upload", ".tgz")
+        try {
+            for (blockedMethod in listOf("PROPFIND", "PUT")) {
+                val methods = mutableListOf<String>()
+                val accessRestricted = OkHttpWebDavBackupStorage(OkHttpClient.Builder().addInterceptor { chain ->
+                    val request = chain.request()
+                    methods += request.method
+                    if (request.method == blockedMethod) throw LocalNetworkPermissionException()
+                    chain.proceed(request)
+                }.build())
+                server.enqueue(MockResponse().setResponseCode(207))
+                val result = accessRestricted.uploadBackup(connection("AzureQL"), source, "backup.tgz") { _, _ -> }
+                assertTrue(result.exceptionOrNull() is LocalNetworkPermissionException)
+                assertEquals(
+                    if (blockedMethod == "PROPFIND") listOf("PROPFIND") else listOf("PROPFIND", "PUT"),
+                    methods
+                )
             }
         } finally {
             source.delete()

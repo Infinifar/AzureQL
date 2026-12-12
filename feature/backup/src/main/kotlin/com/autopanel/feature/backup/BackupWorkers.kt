@@ -1,5 +1,6 @@
 package com.autopanel.feature.backup
 
+import com.autopanel.core.data.remote.LocalNetworkPermissionException
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -353,6 +354,8 @@ internal class BackupRestoreWorker @AssistedInject constructor(
     private val notifier = BackupWorkerNotifier(appContext, id.hashCode())
 
     override suspend fun doWork(): Result {
+        // A stopped worker may have already submitted activation before the app process died.
+        if (runAttemptCount > 0) return failure("恢复请求可能已提交，请检查服务器状态后再操作")
         authRepository.getHost()
         authRepository.getToken()
         publish(BackupOperation.ACTIVATING_RESTORE, 0)
@@ -367,12 +370,21 @@ internal class BackupRestoreWorker @AssistedInject constructor(
             )
         }
 
-        val recoveredAt = awaitHealthyService(
-            attempts = HEALTH_CHECK_ATTEMPTS,
-            delayMillis = HEALTH_CHECK_DELAY_MS,
-            healthCheck = { backupRepository.healthCheck().isSuccess },
-            onAttempt = { attempt -> publish(BackupOperation.WAITING_FOR_SERVICE, attempt) }
-        )
+        val recoveredAt = try {
+            awaitHealthyService(
+                attempts = HEALTH_CHECK_ATTEMPTS,
+                delayMillis = HEALTH_CHECK_DELAY_MS,
+                healthCheck = {
+                    val result = backupRepository.healthCheck()
+                    val error = result.exceptionOrNull()
+                    if (error is LocalNetworkPermissionException) throw error
+                    result.isSuccess
+                },
+                onAttempt = { attempt -> publish(BackupOperation.WAITING_FOR_SERVICE, attempt) }
+            )
+        } catch (_: LocalNetworkPermissionException) {
+            return failure("恢复请求已提交，请允许 AzureQL 访问局域网后检查服务器状态")
+        }
         if (recoveredAt != null) {
             authRepository.clearCredentials()
             return Result.success(
@@ -422,6 +434,7 @@ internal suspend fun awaitHealthyService(
 
 internal fun safeBackupFailureMessage(error: Throwable?, fallback: String): String {
     if (error == null) return fallback
+    if (error is LocalNetworkPermissionException) return error.message.orEmpty()
     val exceptionName = error.javaClass.simpleName
     if (exceptionName.contains("Serialization", ignoreCase = true) ||
         exceptionName.contains("Json", ignoreCase = true)
@@ -517,12 +530,16 @@ private class BackupWorkerNotifier(
     }
 }
 
-private fun Throwable.isRetryable(): Boolean = generateSequence(this) { it.cause }.any { error ->
-    when (error) {
-        is javax.net.ssl.SSLHandshakeException -> false
-        is WebDavHttpException -> error.statusCode in setOf(408, 425, 429, 500, 502, 503, 504)
-        is S3HttpException -> error.statusCode in setOf(408, 425, 429, 500, 502, 503, 504)
-        else -> error is IOException
+private fun Throwable.isRetryable(): Boolean {
+    val causes = generateSequence(this) { it.cause }.toList()
+    if (causes.any { it is LocalNetworkPermissionException }) return false
+    return causes.any { error ->
+        when (error) {
+            is javax.net.ssl.SSLHandshakeException -> false
+            is WebDavHttpException -> error.statusCode in setOf(408, 425, 429, 500, 502, 503, 504)
+            is S3HttpException -> error.statusCode in setOf(408, 425, 429, 500, 502, 503, 504)
+            else -> error is IOException
+        }
     }
 }
 

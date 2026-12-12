@@ -1,5 +1,6 @@
 package com.autopanel.feature.backup
 
+import com.autopanel.core.data.remote.LocalNetworkPermissionException
 import com.autopanel.core.model.BackupModule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -328,6 +329,28 @@ class BackupViewModelTest {
 
         assertTrue(viewModel.uiState.value.showRestoreConfirmation)
         assertFalse(controller.restoreStarted)
+    }
+
+    @Test
+    fun `restore picker closes so the user can grant missing local network access`() = runTest(dispatcher) {
+        webDavSettings.save(
+            serverUrl = "https://nas.local",
+            username = "alice",
+            remoteDirectory = "AzureQL",
+            password = "secret",
+            isVerified = true
+        )
+        val error = LocalNetworkPermissionException()
+        webDavStorage.backups = Result.failure(error)
+        advanceUntilIdle()
+
+        viewModel.loadNetworkBackups(NetworkStorageProvider.WEBDAV)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.showNetworkRestorePicker)
+        assertFalse(viewModel.uiState.value.isLoadingNetworkBackups)
+        assertTrue(viewModel.uiState.value.webDavConfigured)
+        assertEquals(BackupEvent.Message(error.message.orEmpty()), viewModel.events.first())
     }
 }
 private class FakeBackupWorkController : BackupWorkController {

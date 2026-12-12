@@ -1,5 +1,6 @@
 package com.autopanel.feature.mcp
 
+import com.autopanel.core.data.remote.LocalNetworkAccess
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.autopanel.core.mcp.McpAgent
@@ -29,7 +30,8 @@ class McpSettingsViewModel @Inject constructor(
     private val serverSettingsStore: McpServerSettingsStore,
     private val agentManager: McpAgentManager,
     private val operationManager: McpOperationManager,
-    private val auditReader: McpAuditReader
+    private val auditReader: McpAuditReader,
+    private val localNetworkAccess: LocalNetworkAccess
 ) : ViewModel() {
     val state: StateFlow<McpServerState> = engine.state
     val serverSettings: StateFlow<McpServerSettings> = serverSettingsStore.settings
@@ -44,7 +46,14 @@ class McpSettingsViewModel @Inject constructor(
     private val mutableAgentOperationInProgress = MutableStateFlow(false)
     val agentOperationInProgress: StateFlow<Boolean> = mutableAgentOperationInProgress.asStateFlow()
 
-    fun startService() = serviceController.start()
+    fun canStartService(): Boolean =
+        serverSettings.value.networkAccess != McpNetworkAccess.LOCAL_NETWORK || checkLocalNetworkAccess()
+
+    fun checkLocalNetworkAccess(): Boolean = localNetworkAccess.checkOrNotify()
+
+    fun startService() {
+        if (canStartService()) serviceController.start()
+    }
     fun stopService() = serviceController.stop()
 
     fun setLocalNetworkAccess(enabled: Boolean) {
@@ -53,6 +62,7 @@ class McpSettingsViewModel @Inject constructor(
             mutableError.value = "Stop the MCP service before changing network access"
             return
         }
+        if (enabled && !checkLocalNetworkAccess()) return
         viewModelScope.launch {
             mutableAgentOperationInProgress.value = true
             mutableError.value = null

@@ -46,6 +46,7 @@ import com.autopanel.app.navigation.AutoPanelNavScaffold
 import com.autopanel.core.ui.theme.AutoPanelTheme
 import com.autopanel.core.ui.theme.parseSeedColor
 import com.autopanel.core.data.preferences.LocalAppPreferences
+import com.autopanel.core.data.remote.LocalNetworkAccess
 import com.autopanel.core.ui.security.AuthenticationResult
 import com.autopanel.core.ui.security.DeviceAuthenticator
 import com.autopanel.core.ui.i18n.isEnglishUi
@@ -57,6 +58,7 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var localAppPreferences: LocalAppPreferences
+    @Inject lateinit var localNetworkAccess: LocalNetworkAccess
     private val appViewModel: AppViewModel by viewModels()
 
     private var appUnlocked by mutableStateOf(true)
@@ -94,10 +96,12 @@ class MainActivity : ComponentActivity() {
             ) {
                 Box(Modifier.fillMaxSize()) {
                     if (startupState.isReady) {
-                        AutoPanelApp(
-                            appViewModel = appViewModel,
-                            isLoggedIn = startupState.isLoggedIn
-                        )
+                        LocalNetworkPermissionContent(this@MainActivity, localNetworkAccess, appUnlocked) {
+                            AutoPanelApp(
+                                appViewModel = appViewModel,
+                                isLoggedIn = startupState.isLoggedIn
+                            )
+                        }
                     } else {
                         Surface(
                             color = MaterialTheme.colorScheme.background,

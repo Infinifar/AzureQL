@@ -1,5 +1,7 @@
 package com.autopanel.feature.backup
 
+import com.autopanel.core.data.remote.LocalNetworkAccess
+import com.autopanel.core.data.remote.LocalNetworkPermissionException
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -87,6 +89,7 @@ internal class OkHttpWebDavBackupStorage @Inject constructor(
         try {
             execute(request, PUT_SUCCESS).close()
         } catch (error: Exception) {
+            if (error is LocalNetworkPermissionException) throw error
             runCatching {
                 execute(
                     connection.authorized(Request.Builder().url(target).delete()).build(),
@@ -165,7 +168,7 @@ internal class OkHttpWebDavBackupStorage @Inject constructor(
                     ).build(),
                     PROPFIND_SUCCESS
                 ).close()
-            }.isSuccess
+            }.onFailure { if (it is LocalNetworkPermissionException) throw it }.isSuccess
             if (!exists) {
                 execute(
                     connection.authorized(
@@ -244,6 +247,7 @@ private class FileProgressRequestBody(
 internal class WebDavHttpException(val statusCode: Int) : Exception("HTTP $statusCode")
 
 internal fun webDavFailureMessage(error: Throwable?, fallback: String): String = when (error) {
+    is LocalNetworkPermissionException -> error.message.orEmpty()
     is WebDavHttpException -> when (error.statusCode) {
         401, 403 -> "WebDAV 认证失败，请检查用户名和密码"
         404 -> "WebDAV 地址或远程目录不存在"
@@ -312,11 +316,12 @@ internal object WebDavNetworkModule {
     @Provides
     @Singleton
     @WebDavHttpClient
-    fun provideWebDavHttpClient(): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(2, TimeUnit.HOURS)
-        .writeTimeout(2, TimeUnit.HOURS)
-        .build()
+    fun provideWebDavHttpClient(localNetworkAccess: LocalNetworkAccess): OkHttpClient =
+        localNetworkAccess.configure(OkHttpClient.Builder())
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(2, TimeUnit.HOURS)
+            .writeTimeout(2, TimeUnit.HOURS)
+            .build()
 }
 
 @Module

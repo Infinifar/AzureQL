@@ -2,11 +2,13 @@ package com.autopanel.feature.backup
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.autopanel.core.data.remote.LocalNetworkPermissionException
 import com.autopanel.core.model.BackupModule
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -336,7 +338,14 @@ class BackupViewModel @Inject internal constructor(
                     else s3Storage.listBackups(connection)
                 }
             }
-            result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+            ensureActive()
+            val failure = result.exceptionOrNull()
+            if (failure is CancellationException) throw failure
+            if (failure is LocalNetworkPermissionException) {
+                _uiState.update { it.withoutNetworkRestorePicker() }
+                _events.send(BackupEvent.Message(failure.message.orEmpty()))
+                return@launch
+            }
             _uiState.update { current ->
                 if (current.networkRestoreProvider != provider) current else current.copy(
                     networkBackups = result.getOrDefault(emptyList()),
@@ -355,16 +364,16 @@ class BackupViewModel @Inject internal constructor(
     fun dismissNetworkRestorePicker() {
         networkListJob?.cancel()
         networkListJob = null
-        _uiState.update {
-            it.copy(
-                showNetworkRestorePicker = false,
-                networkRestoreProvider = null,
-                networkBackups = emptyList(),
-                isLoadingNetworkBackups = false,
-                networkBackupListError = null
-            )
-        }
+        _uiState.update { it.withoutNetworkRestorePicker() }
     }
+
+    private fun BackupUiState.withoutNetworkRestorePicker(): BackupUiState = copy(
+        showNetworkRestorePicker = false,
+        networkRestoreProvider = null,
+        networkBackups = emptyList(),
+        isLoadingNetworkBackups = false,
+        networkBackupListError = null
+    )
 
     fun importNetworkBackup(backup: NetworkBackupFile) {
         val state = _uiState.value
