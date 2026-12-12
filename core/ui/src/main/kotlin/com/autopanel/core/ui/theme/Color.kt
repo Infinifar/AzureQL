@@ -4,6 +4,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import java.util.Locale
 
+private val SeedColorHexPattern = Regex("#?(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})")
+
 /** 默认主题色（品牌 teal） */
 val DefaultSeedColor = Color(0xFF04727F)
 
@@ -47,6 +49,15 @@ fun parseSeedColor(hex: String?): Color {
     } catch (_: Exception) {
         DefaultSeedColor
     }
+}
+
+fun parseSeedColorHex(input: String): Color? {
+    val hex = input.trim()
+    if (!SeedColorHexPattern.matches(hex)) return null
+
+    val digits = hex.removePrefix("#")
+    val argb = if (digits.length == 6) "FF$digits" else digits
+    return Color(argb.toLong(16).toInt())
 }
 
 /** 将 [Color] 序列化为 "#AARRGGBB" 字符串 */

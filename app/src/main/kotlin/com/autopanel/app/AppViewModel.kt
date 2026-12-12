@@ -36,14 +36,16 @@ class AppViewModel @Inject constructor(
                 sessionManager.tokenFlow,
                 sessionManager.darkModeFlow,
                 sessionManager.themeColorFlow,
-                sessionManager.dynamicColorFlow
-            ) { token, darkMode, themeColor, dynamicColor ->
+                sessionManager.dynamicColorFlow,
+                sessionManager.expressiveThemeEnabledFlow
+            ) { token, darkMode, themeColor, dynamicColor, expressiveThemeEnabled ->
                 AppStartupState(
                     isReady = true,
                     isLoggedIn = token != null,
                     darkMode = darkMode,
                     themeColor = themeColor,
-                    dynamicColor = dynamicColor
+                    dynamicColor = dynamicColor,
+                    expressiveThemeEnabled = expressiveThemeEnabled
                 )
             }
         )
@@ -67,5 +69,6 @@ data class AppStartupState(
     val isLoggedIn: Boolean = false,
     val darkMode: String = "system",
     val themeColor: String? = null,
-    val dynamicColor: Boolean = false
+    val dynamicColor: Boolean = false,
+    val expressiveThemeEnabled: Boolean = false
 )

@@ -68,12 +68,19 @@ class SettingsViewModel @Inject constructor(
     val dynamicColor: StateFlow<Boolean> = sessionManager.dynamicColorFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    val expressiveThemeEnabled: StateFlow<Boolean> = sessionManager.expressiveThemeEnabledFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     fun setDarkMode(mode: String) {
         viewModelScope.launch { sessionManager.setDarkMode(mode) }
     }
 
     fun setDynamicColor(enabled: Boolean) {
         viewModelScope.launch { sessionManager.setDynamicColor(enabled) }
+    }
+
+    fun setExpressiveThemeEnabled(enabled: Boolean) {
+        viewModelScope.launch { sessionManager.setExpressiveThemeEnabled(enabled) }
     }
 
     fun setThemeColor(color: Color) {

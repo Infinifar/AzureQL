@@ -71,3 +71,12 @@ val AutoPanelTypography = Typography(
         letterSpacing = 0.5.sp
     )
 )
+
+internal val ExpressiveTypography = AutoPanelTypography.copy(
+    titleLarge = AutoPanelTypography.titleLarge.copy(
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 32.sp
+    ),
+    titleMedium = AutoPanelTypography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+)

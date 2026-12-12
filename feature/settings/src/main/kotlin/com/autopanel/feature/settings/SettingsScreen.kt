@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.ContentCopy
@@ -89,6 +91,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,6 +107,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -114,7 +118,9 @@ import com.autopanel.core.data.preferences.LocalAppPreferences
 import com.autopanel.core.ui.security.AuthenticationResult
 import com.autopanel.core.ui.security.DeviceAuthenticator
 import com.autopanel.core.ui.theme.ThemePresetColors
+import com.autopanel.core.ui.theme.colorToHex
 import com.autopanel.core.ui.theme.parseSeedColor
+import com.autopanel.core.ui.theme.parseSeedColorHex
 import com.autopanel.core.ui.theme.presetColorName
 import com.autopanel.core.ui.i18n.localizedMessage
 import com.google.zxing.BarcodeFormat
@@ -143,6 +149,7 @@ fun SettingsScreen(
     val darkMode by viewModel.darkMode.collectAsStateWithLifecycle()
     val dynamicColor by viewModel.dynamicColor.collectAsStateWithLifecycle()
     val themeColor by viewModel.themeColor.collectAsStateWithLifecycle()
+    val expressiveThemeEnabled by viewModel.expressiveThemeEnabled.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
@@ -150,7 +157,8 @@ fun SettingsScreen(
     val isEnglishUi = LocalConfiguration.current.locales[0].language == "en"
     val currentEnglishUi by rememberUpdatedState(isEnglishUi)
     var showLanguageDialog by remember { mutableStateOf(false) }
-    var showThemeColorDialog by remember { mutableStateOf(false) }
+    var showThemeColorDialog by rememberSaveable { mutableStateOf(false) }
+    var showCustomThemeColorDialog by rememberSaveable { mutableStateOf(false) }
     var showDarkModeDialog by remember { mutableStateOf(false) }
 
     if (isPageVisible) {
@@ -489,7 +497,6 @@ fun SettingsScreen(
                             showThemeColorDialog = false
                         },
                         onSelect = { color ->
-                            viewModel.setDynamicColor(false)
                             viewModel.setThemeColor(color)
                             showThemeColorDialog = false
                         }
@@ -497,9 +504,31 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
+                TextButton(onClick = {
+                    showThemeColorDialog = false
+                    showCustomThemeColorDialog = true
+                }) {
+                    Text(settingsText("输入色值", "Enter hex code"))
+                }
+            },
+            dismissButton = {
                 TextButton(onClick = { showThemeColorDialog = false }) {
                     Text(settingsText("取消", "Cancel"))
                 }
+            }
+        )
+    }
+
+    if (showCustomThemeColorDialog) {
+        CustomThemeColorDialog(
+            initialHex = displaySeedColorHex(parseSeedColor(themeColor)),
+            onDismiss = {
+                showCustomThemeColorDialog = false
+                showThemeColorDialog = true
+            },
+            onApply = { color ->
+                viewModel.setThemeColor(color)
+                showCustomThemeColorDialog = false
             }
         )
     }
@@ -590,6 +619,17 @@ fun SettingsScreen(
                         Icon(Icons.Default.ChevronRight, contentDescription = null)
                     }
                 }
+            )
+            ClientSettingsRow(
+                icon = Icons.Default.AutoAwesome,
+                title = "Material 3 Expressive",
+                description = settingsText("更圆润的组件与弹性动效", "Rounder shapes and springier motion"),
+                modifier = Modifier.toggleable(
+                    value = expressiveThemeEnabled,
+                    role = Role.Switch,
+                    onValueChange = viewModel::setExpressiveThemeEnabled
+                ),
+                trailingContent = { Switch(checked = expressiveThemeEnabled, onCheckedChange = null) }
             )
             ClientSettingsRow(
                 icon = Icons.Default.Fingerprint,
@@ -1118,6 +1158,55 @@ private fun ColorSwatch(
 }
 
 @Composable
+private fun CustomThemeColorDialog(
+    initialHex: String,
+    onDismiss: () -> Unit,
+    onApply: (Color) -> Unit
+) {
+    var hex by rememberSaveable { mutableStateOf(initialHex) }
+    val color = remember(hex) { parseSeedColorHex(hex) }
+    val invalid = hex.isNotBlank() && color == null
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(settingsText("输入色值", "Enter hex code")) },
+        text = {
+            OutlinedTextField(
+                value = hex,
+                onValueChange = { hex = it },
+                label = { Text(settingsText("十六进制色值", "Hex color code")) },
+                supportingText = {
+                    Text(
+                        if (invalid) settingsText("请输入有效的 #RRGGBB 或 #AARRGGBB", "Enter a valid #RRGGBB or #AARRGGBB")
+                        else settingsText("支持 #RRGGBB 和 #AARRGGBB", "Supports #RRGGBB and #AARRGGBB")
+                    )
+                },
+                trailingIcon = color?.let { preview ->
+                    { ColorSwatch(color = preview, selected = false, onClick = null, size = 24.dp) }
+                },
+                isError = invalid,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { color?.let(onApply) }),
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { color?.let(onApply) }, enabled = color != null) {
+                Text(settingsText("应用", "Apply"))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(settingsText("取消", "Cancel")) }
+        }
+    )
+}
+
+@Composable
 private fun ThemeColorGrid(
     dynamicColor: Boolean,
     selectedColor: Color?,
@@ -1195,8 +1284,13 @@ private fun darkModeLabel(mode: String): String = when (mode) {
 private fun themeColorLabel(dynamicColor: Boolean, themeColor: String?): String {
     if (dynamicColor) return settingsText("动态取色", "Dynamic color")
     val isEnglish = LocalConfiguration.current.locales[0].language == "en"
-    return presetColorName(parseSeedColor(themeColor), isEnglish)
-        ?: settingsText("默认", "Default")
+    val color = parseSeedColor(themeColor)
+    return presetColorName(color, isEnglish) ?: displaySeedColorHex(color)
+}
+
+private fun displaySeedColorHex(color: Color): String {
+    val hex = colorToHex(color)
+    return if (hex.startsWith("#FF")) "#${hex.drop(3)}" else hex
 }
 
 @Composable

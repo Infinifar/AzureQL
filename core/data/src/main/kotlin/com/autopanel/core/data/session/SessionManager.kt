@@ -81,6 +81,7 @@ class SessionManager @Inject constructor(
         private val KEY_DARK_MODE = stringPreferencesKey("dark_mode")
         private val KEY_THEME_COLOR = stringPreferencesKey("theme_color")
         private val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        private val KEY_EXPRESSIVE_THEME = booleanPreferencesKey("expressive_theme")
         private const val TRACE_SESSION_LOAD = "AzureQL:Session.load"
         private const val TRACE_SESSION_RELOAD = "AzureQL:Session.reload"
     }
@@ -126,6 +127,10 @@ class SessionManager @Inject constructor(
 
     /** 是否启用系统动态取色（Material You，Android 12+） */
     val dynamicColorFlow: Flow<Boolean> = context.sessionDataStore.data.map { it[KEY_DYNAMIC_COLOR] ?: false }
+
+    val expressiveThemeEnabledFlow: Flow<Boolean> = context.sessionDataStore.data
+        .map { it[KEY_EXPRESSIVE_THEME] ?: false }
+        .distinctUntilChanged()
 
     /** Synchronous memory-only view for OkHttp interceptors. Never performs disk I/O. */
     val currentSession: SessionSnapshot
@@ -255,11 +260,18 @@ class SessionManager @Inject constructor(
     }
 
     suspend fun setThemeColor(hex: String?) {
-        context.sessionDataStore.edit { prefs -> prefs.putOrRemove(KEY_THEME_COLOR, hex) }
+        context.sessionDataStore.edit { prefs ->
+            prefs.putOrRemove(KEY_THEME_COLOR, hex)
+            prefs[KEY_DYNAMIC_COLOR] = false
+        }
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
         context.sessionDataStore.edit { prefs -> prefs[KEY_DYNAMIC_COLOR] = enabled }
+    }
+
+    suspend fun setExpressiveThemeEnabled(enabled: Boolean) {
+        context.sessionDataStore.edit { prefs -> prefs[KEY_EXPRESSIVE_THEME] = enabled }
     }
 
     suspend fun saveCertificate(path: String?, password: String?) {

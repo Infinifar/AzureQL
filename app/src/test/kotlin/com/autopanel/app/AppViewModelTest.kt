@@ -29,6 +29,7 @@ class AppViewModelTest {
     private val darkMode = MutableStateFlow("dark")
     private val themeColor = MutableStateFlow<String?>("#FF089DAE")
     private val dynamicColor = MutableStateFlow(true)
+    private val expressiveThemeEnabled = MutableStateFlow(true)
 
     @Before
     fun setUp() {
@@ -37,6 +38,7 @@ class AppViewModelTest {
         every { sessionManager.darkModeFlow } returns darkMode
         every { sessionManager.themeColorFlow } returns themeColor
         every { sessionManager.dynamicColorFlow } returns dynamicColor
+        every { sessionManager.expressiveThemeEnabledFlow } returns expressiveThemeEnabled
         coEvery { retrofitClient.prepareCurrent() } returns null
     }
 
@@ -58,7 +60,8 @@ class AppViewModelTest {
                 isLoggedIn = false,
                 darkMode = "dark",
                 themeColor = "#FF089DAE",
-                dynamicColor = true
+                dynamicColor = true,
+                expressiveThemeEnabled = true
             ),
             viewModel.startupState.value
         )
@@ -71,9 +74,11 @@ class AppViewModelTest {
 
         token.value = "token"
         darkMode.value = "light"
+        expressiveThemeEnabled.value = false
         runCurrent()
 
         assertTrue(viewModel.startupState.value.isLoggedIn)
         assertEquals("light", viewModel.startupState.value.darkMode)
+        assertFalse(viewModel.startupState.value.expressiveThemeEnabled)
     }
 }

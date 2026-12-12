@@ -92,7 +92,8 @@ class MainActivity : ComponentActivity() {
             AutoPanelTheme(
                 darkTheme = darkTheme,
                 dynamicColor = startupState.dynamicColor,
-                seedColor = parseSeedColor(startupState.themeColor)
+                seedColor = parseSeedColor(startupState.themeColor),
+                expressiveThemeEnabled = startupState.expressiveThemeEnabled
             ) {
                 Box(Modifier.fillMaxSize()) {
                     if (startupState.isReady) {
