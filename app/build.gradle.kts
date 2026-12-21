@@ -7,8 +7,8 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
-val appVersionCode = 31
-val appVersionName = "2.4.2"
+val appVersionCode = 32
+val appVersionName = "2.4.3"
 
 fun buildConfigString(value: String): String =
     "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
@@ -79,6 +79,8 @@ android {
         compose = true
         buildConfig = true
     }
+    // Bouncy Castle distributes the same MIT notice in each of its modules.
+    packaging.resources.merges += "META-INF/LICENSE.md"
 }
 
 androidComponents {

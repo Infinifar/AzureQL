@@ -55,6 +55,15 @@ license, and attribution notices; modified derived files must carry a prominent 
 
 Apache-2.0 允许商业再分发。分发者须保留适用的版权、许可证和归属声明；修改派生文件时应显著标明修改。
 
+## Bouncy Castle Java 1.87
+
+AzureQL uses `org.bouncycastle:bcprov-jdk18on`, `bcutil-jdk18on` and `bctls-jdk18on`
+for ML-DSA-65 client authentication. The APK includes their [MIT license and copyright
+notice](https://www.bouncycastle.org/about/license/) in `META-INF/LICENSE.md`.
+The `bcpkix-jdk18on` dependency generates temporary test certificates during unit tests.
+
+AzureQL 使用 Bouncy Castle 解析 ML-DSA-65 客户端身份并完成 TLS 1.3 双向认证。APK 内含上游的 MIT 许可证及版权声明。
+
 ## Release checklist / 发布检查
 
 - Keep this file in the source archive and link it from the README and release notes.
