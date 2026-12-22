@@ -5,13 +5,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import com.autopanel.core.data.performance.performanceTrace
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.nio.charset.StandardCharsets
 import java.security.KeyStore
-import java.util.Base64
-import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -23,18 +19,24 @@ class SecureCredentialStore @Inject constructor(
     data class Credentials(
         val token: String? = null,
         val password: String? = null,
-        val certificatePassword: String? = null
-    )
+        val certificatePassword: CertificatePassword? = null
+    ) {
+        override fun toString() = "Credentials([redacted])"
+    }
 
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
 
+    private val cipher = CredentialCipher(::getOrCreateKey)
+
+    fun protectCertificatePassword(value: CharArray): CertificatePassword? = cipher.protect(value)
+
     @Synchronized
     fun read(): Credentials = performanceTrace(TRACE_CREDENTIALS_READ) {
         Credentials(
-            token = decrypt(preferences.getString(KEY_TOKEN, null)),
-            password = decrypt(preferences.getString(KEY_PASSWORD, null)),
-            certificatePassword = decrypt(preferences.getString(KEY_CERTIFICATE_PASSWORD, null))
+            token = cipher.decryptString(preferences.getString(KEY_TOKEN, null)),
+            password = cipher.decryptString(preferences.getString(KEY_PASSWORD, null)),
+            certificatePassword = cipher.restore(preferences.getString(KEY_CERTIFICATE_PASSWORD, null))
         )
     }
 
@@ -43,7 +45,7 @@ class SecureCredentialStore @Inject constructor(
         val editor = preferences.edit()
         editor.putEncrypted(KEY_TOKEN, credentials.token)
         editor.putEncrypted(KEY_PASSWORD, credentials.password)
-        editor.putEncrypted(KEY_CERTIFICATE_PASSWORD, credentials.certificatePassword)
+        editor.putString(KEY_CERTIFICATE_PASSWORD, credentials.certificatePassword?.encrypted)
         if (markMigrated) editor.putBoolean(KEY_MIGRATED, true)
         check(editor.commit()) { "无法写入安全凭据" }
     }
@@ -52,14 +54,14 @@ class SecureCredentialStore @Inject constructor(
     @Synchronized
     fun readAccountSecret(accountKey: String): String? {
         require(accountKey.isNotBlank()) { "账户凭据键不能为空" }
-        return decrypt(preferences.getString(accountSecretKey(accountKey), null))
+        return cipher.decryptString(preferences.getString(accountSecretKey(accountKey), null))
     }
 
     /** Reads the encrypted PKCS#12 password associated with one saved account. */
     @Synchronized
-    fun readAccountCertificatePassword(accountKey: String): String? {
+    fun readAccountCertificatePassword(accountKey: String): CertificatePassword? {
         require(accountKey.isNotBlank()) { "账户凭据键不能为空" }
-        return decrypt(preferences.getString(accountCertificatePasswordKey(accountKey), null))
+        return cipher.restore(preferences.getString(accountCertificatePasswordKey(accountKey), null))
     }
 
     /** Checks migration state without decrypting or exposing the stored account secret. */
@@ -80,10 +82,10 @@ class SecureCredentialStore @Inject constructor(
 
     /** Stores certificate material separately from the account password/client secret. */
     @Synchronized
-    fun writeAccountCertificatePassword(accountKey: String, password: String?) {
+    fun writeAccountCertificatePassword(accountKey: String, password: CertificatePassword?) {
         require(accountKey.isNotBlank()) { "账户凭据键不能为空" }
         val editor = preferences.edit()
-        editor.putEncrypted(accountCertificatePasswordKey(accountKey), password)
+        editor.putString(accountCertificatePasswordKey(accountKey), password?.encrypted)
         check(editor.commit()) { "无法写入账户证书凭据" }
     }
 
@@ -107,7 +109,7 @@ class SecureCredentialStore @Inject constructor(
     }
 
     private fun android.content.SharedPreferences.Editor.putEncrypted(key: String, value: String?) {
-        if (value == null) remove(key) else putString(key, encrypt(value))
+        if (value == null) remove(key) else putString(key, cipher.encrypt(value))
     }
 
     private fun accountSecretKey(accountKey: String) = "$KEY_ACCOUNT_SECRET_PREFIX$accountKey"
@@ -115,33 +117,7 @@ class SecureCredentialStore @Inject constructor(
     private fun accountCertificatePasswordKey(accountKey: String) =
         "$KEY_ACCOUNT_CERTIFICATE_PASSWORD_PREFIX$accountKey"
 
-    private fun encrypt(value: String): String {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val iv = Base64.getEncoder().encodeToString(cipher.iv)
-        val encrypted = Base64.getEncoder().encodeToString(
-            cipher.doFinal(value.toByteArray(StandardCharsets.UTF_8))
-        )
-        return "$FORMAT_VERSION:$iv:$encrypted"
-    }
-
-    private fun decrypt(value: String?): String? {
-        if (value == null) return null
-        return performanceTrace(TRACE_KEYSTORE_DECRYPT) {
-            runCatching {
-                val parts = value.split(':', limit = 3)
-                require(parts.size == 3 && parts[0] == FORMAT_VERSION)
-                val cipher = Cipher.getInstance(TRANSFORMATION)
-                cipher.init(
-                    Cipher.DECRYPT_MODE,
-                    getOrCreateKey(),
-                    GCMParameterSpec(128, Base64.getDecoder().decode(parts[1]))
-                )
-                String(cipher.doFinal(Base64.getDecoder().decode(parts[2])), StandardCharsets.UTF_8)
-            }.getOrNull()
-        }
-    }
-
+    @Synchronized
     private fun getOrCreateKey(): SecretKey {
         (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE)
@@ -162,8 +138,6 @@ class SecureCredentialStore @Inject constructor(
         const val PREFERENCES_NAME = "ql_secure_credentials"
         const val ANDROID_KEY_STORE = "AndroidKeyStore"
         const val KEY_ALIAS = "autopanel.session.credentials.v1"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val FORMAT_VERSION = "v1"
         const val KEY_MIGRATED = "migrated"
         const val KEY_TOKEN = "token"
         const val KEY_PASSWORD = "password"
@@ -171,6 +145,5 @@ class SecureCredentialStore @Inject constructor(
         const val KEY_ACCOUNT_SECRET_PREFIX = "account_secret_"
         const val KEY_ACCOUNT_CERTIFICATE_PASSWORD_PREFIX = "account_certificate_password_"
         const val TRACE_CREDENTIALS_READ = "AzureQL:Credentials.read"
-        const val TRACE_KEYSTORE_DECRYPT = "AzureQL:Keystore.decrypt"
     }
 }

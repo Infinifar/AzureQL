@@ -1,6 +1,7 @@
 package com.autopanel.core.data.security
 
 import java.io.File
+import java.io.IOException
 import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.NoSuchAlgorithmException
@@ -25,7 +26,8 @@ class ClientCertificateManager @Inject constructor() {
 
     data class ClientSslConfig(
         val socketFactory: SSLSocketFactory,
-        val trustManager: X509TrustManager
+        val trustManager: X509TrustManager,
+        val tls13Only: Boolean = false
     )
 
     /**
@@ -34,7 +36,7 @@ class ClientCertificateManager @Inject constructor() {
      */
     fun createSslConfig(
         certPath: String?,
-        password: String?,
+        password: CertificatePassword?,
         customCaPath: String?
     ): ClientSslConfig? {
         if (certPath == null && customCaPath == null) return null
@@ -52,23 +54,18 @@ class ClientCertificateManager @Inject constructor() {
             }
         } ?: system
 
-        val pass = password.orEmpty().toCharArray()
-        return try {
-            val file = certPath?.let(::File)
-            val store = file?.let { loadPlatformIdentity(it, pass) }
-            val sockets = if (file != null && store == null) {
-                MlDsaClientTls.socketFactory(file, pass, trustManager)
+        fun configure(pass: CharArray): ClientSslConfig = try {
+            if (certPath == null) {
+                ClientSslConfig(platformSocketFactory(null, pass, trustManager), trustManager)
             } else {
-                platformSocketFactory(store, pass, trustManager)
+                loadIdentity(File(certPath), pass, trustManager)
             }
-            ClientSslConfig(sockets, trustManager)
         } catch (e: TlsConfigurationException) {
             throw e
         } catch (e: Exception) {
-            throw TlsConfigurationException(clientErrorMessage(e), e)
-        } finally {
-            pass.fill('\u0000')
+            throw clientError(e, pass.isEmpty())
         }
+        return if (certPath == null || password == null) configure(charArrayOf()) else password.withChars(::configure)
     }
 
     private fun platformSocketFactory(
@@ -84,39 +81,66 @@ class ClientCertificateManager @Inject constructor() {
         return SSLContext.getInstance("TLS").apply { init(keys, arrayOf(trust), null) }.socketFactory
     }
 
-    // Android can parse some ML-DSA keys without being able to use them for TLS.
-    // Only a recognized platform identity may use the platform socket factory.
-    private fun loadPlatformIdentity(file: File, pass: CharArray): KeyStore? {
-        return try {
-            val store = KeyStore.getInstance("PKCS12")
-            file.inputStream().use { store.load(it, pass) }
-            val aliases = store.aliases().asSequence().filter(store::isKeyEntry).toList()
-            store.takeIf {
-                aliases.isNotEmpty() && aliases.all { alias ->
-                    when (store.getCertificate(alias)?.publicKey?.algorithm) {
-                        "RSA", "RSASSA-PSS", "EC", "ECDSA", "DSA", "EdDSA", "Ed25519", "Ed448" -> true
-                        else -> false
-                    }
-                }
+    private fun loadIdentity(file: File, pass: CharArray, trust: X509TrustManager): ClientSslConfig {
+        // Parse once with a provider that understands every supported ML-DSA private key encoding.
+        val store = try {
+            MlDsaClientTls.readIdentity(file, pass)
+        } catch (failure: IOException) {
+            // Keep platform compatibility for legacy classic files, including some empty-password PBE.
+            if (failure.cause is UnrecoverableKeyException) throw failure
+            val classic = try {
+                KeyStore.getInstance("PKCS12").apply { file.inputStream().use { load(it, pass) } }
+            } catch (platformFailure: Exception) {
+                failure.addSuppressed(platformFailure)
+                throw failure
             }
-        } catch (_: Exception) {
-            // Retry parsing only. The bundled provider independently verifies the PKCS#12.
-            null
+            return configureIdentity(classic, pass, trust, failure)
         }
+        return configureIdentity(store, pass, trust)
     }
 
-    private fun clientErrorMessage(error: Exception): String {
+    private fun configureIdentity(
+        store: KeyStore,
+        pass: CharArray,
+        trust: X509TrustManager,
+        fallbackCause: IOException? = null
+    ): ClientSslConfig {
+        val aliases = store.aliases().asSequence().filter(store::isKeyEntry).toList()
+        if (aliases.isEmpty()) throw TlsConfigurationException(MISSING_CLIENT_KEY)
+        var mlDsa = false
+        for (alias in aliases) {
+            // Android may decode a seed-only key without supporting ML-DSA in TLS.
+            when (val algorithm = store.getCertificate(alias)?.publicKey?.algorithm?.uppercase()) {
+                "RSA", "RSASSA-PSS", "EC", "ECDSA", "EDDSA", "ED25519", "ED448" -> Unit
+                null -> throw TlsConfigurationException("mTLS 文件缺少对应的客户端证书")
+                else -> {
+                    if (!isMlDsaAlgorithm(algorithm)) throw TlsConfigurationException(UNSUPPORTED_CLIENT_ALGORITHM)
+                    mlDsa = true
+                }
+            }
+        }
+        if (mlDsa) {
+            if (fallbackCause != null) throw fallbackCause
+            val alias = aliases.singleOrNull()
+                ?: throw TlsConfigurationException("请为每个账户单独导出一份仅包含一个客户端身份的 mTLS 文件")
+            val sockets = MlDsaClientTls.socketFactory(store, alias, pass, trust)
+            return ClientSslConfig(sockets, trust, tls13Only = true)
+        }
+        return ClientSslConfig(platformSocketFactory(store, pass, trust), trust)
+    }
+
+    private fun clientError(error: Exception, emptyPassword: Boolean): TlsConfigurationException {
         val causes = generateSequence<Throwable>(error) { it.cause }.toList()
         return when {
-            causes.any { it is IllegalArgumentException && it.message == "password empty" } ->
-                "此 mTLS 文件不支持空密码，请设置非空密码后重新导出 .p12/.pfx"
-            causes.any { it is InvalidKeyException || it.message.orEmpty().contains("unwrapping private key", true) } ->
-                "无法解析 mTLS 私钥，请检查私钥编码和证书密码"
-            causes.any { it is UnrecoverableKeyException || it.message.orEmpty().contains("mac invalid", true) } ->
-                "mTLS 证书密码错误或文件已损坏"
+            causes.any { it is InvalidKeyException } ->
+                TlsConfigurationException("无法解析 mTLS 私钥，请检查私钥编码和证书密码", error)
+            causes.any { it is UnrecoverableKeyException } ->
+                CertificatePasswordException("mTLS 证书密码错误或文件已损坏", error)
             causes.any { it is NoSuchAlgorithmException } ->
-                "不支持此 mTLS 证书的密钥或加密算法"
-            else -> "无法加载 mTLS 客户端证书，请检查 .p12/.pfx 文件和密码"
+                TlsConfigurationException(UNSUPPORTED_CLIENT_ALGORITHM, error)
+            emptyPassword && error is IOException && error.cause is IllegalArgumentException ->
+                CertificatePasswordException("此 mTLS 文件不支持空密码，请设置非空密码后重新导出 .p12/.pfx", error)
+            else -> TlsConfigurationException("无法加载 mTLS 客户端证书，请检查 .p12/.pfx 文件和密码", error)
         }
     }
 
@@ -167,4 +191,10 @@ class ClientCertificateManager @Inject constructor() {
     }
 }
 
-class TlsConfigurationException(message: String, cause: Throwable? = null) : Exception(message, cause)
+internal const val MISSING_CLIENT_KEY = "mTLS 文件缺少客户端私钥，请导入包含私钥的 .p12/.pfx 文件"
+internal const val UNSUPPORTED_CLIENT_ALGORITHM = "不支持此 mTLS 证书的密钥或加密算法"
+
+open class TlsConfigurationException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+class CertificatePasswordException(message: String, cause: Throwable? = null) :
+    TlsConfigurationException(message, cause)

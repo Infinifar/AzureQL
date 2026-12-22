@@ -2,6 +2,7 @@ package com.autopanel.feature.settings
 
 import android.net.Uri
 import app.cash.turbine.test
+import com.autopanel.core.data.security.CertificatePassword
 import com.autopanel.core.data.security.PrivateCertificateFileStore
 import com.autopanel.core.data.session.AuthMode
 import com.autopanel.core.data.session.AccountLocalDataCleaner
@@ -125,6 +126,8 @@ class AccountManagementViewModelTest {
     fun `client certificate can be staged and saved for an inactive account`() = runTest(dispatcher) {
         val uri = mockk<Uri>()
         val updatedAccount = slot<StoredAccount>()
+        val encrypted = mockk<CertificatePassword>()
+        coEvery { sessionManager.protectCertificatePassword("new-password".toCharArray()) } returns encrypted
         coEvery { certificateFileStore.importClientCertificate(uri) } returns "/private/new-client.p12"
 
         viewModel.uiState.test {
@@ -149,7 +152,7 @@ class AccountManagementViewModelTest {
             sessionManager.updateStoredAccountCertificate(
                 second,
                 capture(updatedAccount),
-                "new-password"
+                encrypted
             )
         }
         assertEquals("/private/new-client.p12", updatedAccount.captured.certPath)
@@ -162,13 +165,14 @@ class AccountManagementViewModelTest {
     fun `failed active certificate replacement restores old account and removes staged file`() =
         runTest(dispatcher) {
             val uri = mockk<Uri>()
+            val originalPassword = mockk<CertificatePassword>()
             val activeWithCertificate = second
             activeId.value = activeWithCertificate.historyId()
             dispatcher.scheduler.runCurrent()
             coEvery { certificateFileStore.importClientCertificate(uri) } returns
                 "/private/rejected-client.p12"
             coEvery { sessionManager.getRememberedCertificatePassword(activeWithCertificate) } returns
-                "old-password"
+                originalPassword
             coEvery { switcher.switch(any(), null) } returns
                 SavedAccountSwitchResult.Failure("证书验证失败")
 
@@ -183,7 +187,7 @@ class AccountManagementViewModelTest {
                 sessionManager.updateStoredAccountCertificate(
                     match { it.certPath == "/private/rejected-client.p12" },
                     activeWithCertificate,
-                    "old-password"
+                    originalPassword
                 )
             }
             coVerify(exactly = 1) {

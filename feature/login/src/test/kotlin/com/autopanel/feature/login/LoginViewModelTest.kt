@@ -2,6 +2,10 @@ package com.autopanel.feature.login
 
 import android.content.Context
 import app.cash.turbine.test
+import com.autopanel.core.data.remote.AutoPanelRetrofitClient
+import com.autopanel.core.data.security.CertificatePassword
+import com.autopanel.core.data.security.CertificatePasswordException
+import com.autopanel.core.data.security.TlsConfigurationException
 import com.autopanel.core.data.session.AuthMode
 import com.autopanel.core.data.session.SessionManager
 import com.autopanel.core.data.session.SessionSnapshot
@@ -40,6 +44,7 @@ class LoginViewModelTest {
     private val loginClientCredentialsUseCase = mockk<LoginClientCredentialsUseCase>()
     private val saveCredentialsUseCase = mockk<SaveCredentialsUseCase>()
     private val sessionManager = mockk<SessionManager>(relaxed = true)
+    private val retrofitClient = mockk<AutoPanelRetrofitClient>(relaxed = true)
     private val context = mockk<Context>(relaxed = true)
 
     private lateinit var viewModel: LoginViewModel
@@ -88,16 +93,21 @@ class LoginViewModelTest {
     }
 
     @Test
-    fun `login persists connection before first mTLS request`() = runTest(testDispatcher) {
+    fun `login validates the candidate before saving and sending the first mTLS request`() = runTest(testDispatcher) {
         val certSession = SessionSnapshot(
             host = "https://panel.example.com",
             certPath = "/private/client.p12",
-            certPassword = "old-password"
+            certPassword = mockk<CertificatePassword>()
         )
         coEvery { sessionManager.getSession() } returns certSession
         createViewModel()
         testDispatcher.scheduler.runCurrent()
+        assertEquals("", viewModel.certPassword.value)
+        assertTrue(viewModel.hasSavedCertPassword.value)
+        val replacement = mockk<CertificatePassword>()
+        coEvery { sessionManager.protectCertificatePassword("new-password".toCharArray()) } returns replacement
         viewModel.onCertPasswordChanged("new-password")
+        assertFalse(viewModel.hasSavedCertPassword.value)
         fillPasswordForm("https://panel.example.com")
         coEvery { loginUseCase.invoke("admin", "pass") } returns
             LoginResult.Success(LoginData(token = "token"))
@@ -106,11 +116,16 @@ class LoginViewModelTest {
         viewModel.login()
         testDispatcher.scheduler.advanceUntilIdle()
 
+        assertEquals("", viewModel.certPassword.value)
+        assertTrue(viewModel.hasSavedCertPassword.value)
         coVerifyOrder {
+            retrofitClient.createApiService("https://panel.example.com", match {
+                it.certPath == certSession.certPath && it.certPassword == replacement
+            })
             sessionManager.configureConnection(
                 host = "https://panel.example.com",
                 certPath = "/private/client.p12",
-                certPassword = "new-password",
+                certPassword = replacement,
                 customCaPath = null,
                 allowInsecureHttp = false
             )
@@ -118,6 +133,118 @@ class LoginViewModelTest {
         }
         assertEquals(LoginUiState.Success, viewModel.uiState.value)
     }
+
+    @Test
+    fun `wrong password is editable and only the corrected candidate is persisted`() = runTest(testDispatcher) {
+        val host = "https://panel.example.com"
+        val original = SessionSnapshot(host = host, certPath = "/client.p12", certPassword = mockk())
+        val wrong = mockk<CertificatePassword>()
+        val correct = mockk<CertificatePassword>()
+        coEvery { sessionManager.getSession() } returns original
+        coEvery { sessionManager.protectCertificatePassword("wrong".toCharArray()) } returns wrong
+        coEvery { sessionManager.protectCertificatePassword("correct".toCharArray()) } returns correct
+        coEvery { retrofitClient.createApiService(host, match { it.certPassword == wrong }) } throws
+            CertificatePasswordException("mTLS 证书密码错误或文件已损坏")
+        coEvery { loginUseCase("admin", "pass") } returns LoginResult.NeedTwoFactor("2FA")
+        createViewModel()
+        testDispatcher.scheduler.runCurrent()
+        fillPasswordForm(host)
+        viewModel.onCertPasswordChanged("wrong")
+        viewModel.login()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(LoginUiState.Error("mTLS 证书密码错误或文件已损坏"), viewModel.uiState.value)
+        assertEquals("wrong", viewModel.certPassword.value)
+        assertFalse(viewModel.hasSavedCertPassword.value)
+        assertTrue(viewModel.certPasswordRejected.value)
+        coVerify(exactly = 0) { sessionManager.configureConnection(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { loginUseCase(any(), any()) }
+
+        viewModel.onCertPasswordChanged("correct")
+        assertFalse(viewModel.certPasswordRejected.value)
+        viewModel.login()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(viewModel.uiState.value is LoginUiState.NeedTwoFactor)
+        assertTrue(viewModel.hasSavedCertPassword.value)
+        assertEquals("", viewModel.certPassword.value)
+        coVerify(exactly = 1) { sessionManager.configureConnection(host, original.certPath, correct, null, false) }
+    }
+
+    @Test
+    fun `invalid saved password prompts for replacement but a CA error leaves the credential alone`() =
+        runTest(testDispatcher) {
+            val host = "https://panel.example.com"
+            val session = SessionSnapshot(host = host, certPath = "/client.p12", certPassword = mockk())
+            coEvery { sessionManager.getSession() } returns session
+            coEvery { retrofitClient.createApiService(host, any()) } throws TlsConfigurationException("CA")
+            createViewModel()
+            testDispatcher.scheduler.runCurrent()
+            viewModel.login()
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertTrue(viewModel.hasSavedCertPassword.value)
+            assertFalse(viewModel.certPasswordRejected.value)
+
+            coEvery { retrofitClient.createApiService(host, any()) } throws CertificatePasswordException("密码错误")
+            viewModel.login()
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertFalse(viewModel.hasSavedCertPassword.value)
+            assertTrue(viewModel.certPasswordRejected.value)
+            coVerify(exactly = 0) { sessionManager.configureConnection(any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `an edit during certificate validation prevents an obsolete login`() = runTest(testDispatcher) {
+        val host = "https://panel.example.com"
+        val resume = CompletableDeferred<Unit>()
+        coEvery { sessionManager.getSession() } returns SessionSnapshot(host = host, certPath = "/client.p12")
+        coEvery { retrofitClient.createApiService(host, any()) } coAnswers {
+            resume.await()
+            mockk()
+        }
+        createViewModel()
+        testDispatcher.scheduler.runCurrent()
+        fillPasswordForm(host)
+        viewModel.login()
+        testDispatcher.scheduler.runCurrent()
+        viewModel.onCertPasswordChanged("new input")
+        resume.complete(Unit)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(LoginUiState.Idle, viewModel.uiState.value)
+        assertEquals("new input", viewModel.certPassword.value)
+        coVerify(exactly = 0) { sessionManager.configureConnection(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { loginUseCase(any(), any()) }
+    }
+
+    @Test
+    fun `saved certificate credentials follow account selection and never fill the editor`() =
+        runTest(testDispatcher) {
+            val account = StoredAccount(
+                "https://panel.example.com", "admin",
+                certPath = "/private/client.p12", customCaPath = "/private/ca.pem"
+            )
+            val encrypted = mockk<CertificatePassword>()
+            coEvery { sessionManager.getRememberedCertificatePassword(account) } returns encrypted
+            coEvery { sessionManager.getRememberedCredential(account) } returns "pass"
+            coEvery { loginUseCase.invoke("admin", "pass") } returns LoginResult.Error("retry")
+            viewModel.selectAccount(account)
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertTrue(viewModel.hasSavedCertPassword.value)
+            assertEquals("", viewModel.certPassword.value)
+            repeat(2) {
+                viewModel.login()
+                testDispatcher.scheduler.advanceUntilIdle()
+            }
+            coVerify(exactly = 2) {
+                sessionManager.configureConnection(account.host, account.certPath, encrypted, account.customCaPath, false)
+            }
+            coVerify(exactly = 0) { sessionManager.protectCertificatePassword(any()) }
+
+            viewModel.selectAccount(StoredAccount("https://other.example.com", "other"))
+            testDispatcher.scheduler.advanceUntilIdle()
+            assertFalse(viewModel.hasSavedCertPassword.value)
+            assertEquals(null, viewModel.certPath.value)
+            assertEquals(null, viewModel.customCaPath.value)
+        }
 
     @Test
     fun `password login success saves encrypted credential inputs`() = runTest(testDispatcher) {
@@ -265,6 +392,7 @@ class LoginViewModelTest {
             loginClientCredentialsUseCase = loginClientCredentialsUseCase,
             saveCredentialsUseCase = saveCredentialsUseCase,
             sessionManager = sessionManager,
+            retrofitClient = retrofitClient,
             context = context
         )
     }

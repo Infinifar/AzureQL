@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.autopanel.core.data.performance.performanceTraceAsync
+import com.autopanel.core.data.security.CertificatePassword
 import com.autopanel.core.data.security.SecureCredentialStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -52,13 +53,15 @@ data class SessionSnapshot(
     val alias: String? = null,
     val rememberPassword: Boolean = false,
     val certPath: String? = null,
-    val certPassword: String? = null,
+    val certPassword: CertificatePassword? = null,
     val customCaPath: String? = null,
     val allowInsecureHttp: Boolean = false,
     val authMode: AuthMode = AuthMode.PASSWORD,
     /** In-memory generation used to invalidate connection material without entering cache keys. */
     val connectionRevision: Long = 0L
-)
+) {
+    override fun toString() = "SessionSnapshot(connectionRevision=$connectionRevision)"
+}
 
 @Singleton
 class SessionManager @Inject constructor(
@@ -167,7 +170,7 @@ class SessionManager @Inject constructor(
     suspend fun configureConnection(
         host: String,
         certPath: String?,
-        certPassword: String?,
+        certPassword: CertificatePassword?,
         customCaPath: String?,
         allowInsecureHttp: Boolean
     ) {
@@ -274,7 +277,14 @@ class SessionManager @Inject constructor(
         context.sessionDataStore.edit { prefs -> prefs[KEY_EXPRESSIVE_THEME] = enabled }
     }
 
-    suspend fun saveCertificate(path: String?, password: String?) {
+    /** Takes ownership of the editor's temporary copy, even when dispatch is cancelled. */
+    suspend fun protectCertificatePassword(value: CharArray): CertificatePassword? = try {
+        withContext(Dispatchers.IO) { secureCredentialStore.protectCertificatePassword(value) }
+    } finally {
+        value.fill('\u0000')
+    }
+
+    suspend fun saveCertificate(path: String?, password: CertificatePassword?) {
         val previous = getSession()
         writeSecure(previous.copy(certPassword = password).toSecureCredentials())
         context.sessionDataStore.edit { prefs ->
@@ -382,7 +392,7 @@ class SessionManager @Inject constructor(
     suspend fun updateStoredAccountCertificate(
         original: StoredAccount,
         updated: StoredAccount,
-        certificatePassword: String?
+        certificatePassword: CertificatePassword?
     ) {
         updateStoredAccountInternal(original, updated, certificatePassword)
     }
@@ -390,7 +400,7 @@ class SessionManager @Inject constructor(
     private suspend fun updateStoredAccountInternal(
         original: StoredAccount,
         updated: StoredAccount,
-        certificatePassword: String?
+        certificatePassword: CertificatePassword?
     ) {
         validateStoredAccount(updated)
         val oldKey = original.credentialStorageKey()
@@ -474,7 +484,7 @@ class SessionManager @Inject constructor(
     suspend fun activateStoredAccount(
         account: StoredAccount,
         rememberedSecret: String,
-        certificatePassword: String?,
+        certificatePassword: CertificatePassword?,
         token: String
     ) {
         val previous = getSession()
@@ -518,7 +528,7 @@ class SessionManager @Inject constructor(
         )
     }
 
-    suspend fun getRememberedCertificatePassword(account: StoredAccount): String? =
+    suspend fun getRememberedCertificatePassword(account: StoredAccount): CertificatePassword? =
         withContext(Dispatchers.IO) {
             secureCredentialStore.readAccountCertificatePassword(account.credentialStorageKey())
         }
@@ -560,7 +570,9 @@ class SessionManager @Inject constructor(
                         SecureCredentialStore.Credentials(
                             token = prefs[KEY_TOKEN],
                             password = prefs[KEY_PASSWORD],
-                            certificatePassword = prefs[KEY_CERT_PASSWORD]
+                            certificatePassword = prefs[KEY_CERT_PASSWORD]?.let {
+                                protectCertificatePassword(it.toCharArray())
+                            }
                         )
                     )
                 }
@@ -587,7 +599,7 @@ class SessionManager @Inject constructor(
 
     private suspend fun writeRememberedCertificatePassword(
         account: StoredAccount,
-        password: String?
+        password: CertificatePassword?
     ) {
         withContext(Dispatchers.IO) {
             secureCredentialStore.writeAccountCertificatePassword(

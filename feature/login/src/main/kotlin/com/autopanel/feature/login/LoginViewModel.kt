@@ -4,8 +4,12 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.autopanel.core.data.remote.AutoPanelRetrofitClient
+import com.autopanel.core.data.security.CertificatePassword
+import com.autopanel.core.data.security.CertificatePasswordException
 import com.autopanel.core.data.session.AuthMode
 import com.autopanel.core.data.session.SessionManager
+import com.autopanel.core.data.session.SessionSnapshot
 import com.autopanel.core.data.session.StoredAccount
 import com.autopanel.core.domain.LoginClientCredentialsUseCase
 import com.autopanel.core.domain.LoginTwoFactorUseCase
@@ -36,6 +40,7 @@ class LoginViewModel @Inject constructor(
     private val loginClientCredentialsUseCase: LoginClientCredentialsUseCase,
     private val saveCredentialsUseCase: SaveCredentialsUseCase,
     private val sessionManager: SessionManager,
+    private val retrofitClient: AutoPanelRetrofitClient,
     @param:ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -80,6 +85,16 @@ class LoginViewModel @Inject constructor(
 
     private val _certPassword = MutableStateFlow("")
     val certPassword = _certPassword.asStateFlow()
+    private val _certPasswordRejected = MutableStateFlow(false)
+    val certPasswordRejected = _certPasswordRejected.asStateFlow()
+    private val _hasSavedCertPassword = MutableStateFlow(false)
+    val hasSavedCertPassword = _hasSavedCertPassword.asStateFlow()
+    private var savedCertPassword: CertificatePassword? = null
+        set(value) {
+            field = value
+            _hasSavedCertPassword.value = value != null
+            _certPasswordRejected.value = false
+        }
 
     private val _certFileName = MutableStateFlow("")
     val certFileName = _certFileName.asStateFlow()
@@ -121,11 +136,8 @@ class LoginViewModel @Inject constructor(
                     _alias.value = session.alias.orEmpty()
                     _rememberPassword.value = session.rememberPassword
                     _allowInsecureHttp.value = session.allowInsecureHttp
-                    _certPath.value = session.certPath
-                    _certPassword.value = session.certPassword.orEmpty()
-                    _certFileName.value = if (session.certPath == null) "" else "已配置客户端证书"
-                    _customCaPath.value = session.customCaPath
-                    _customCaFileName.value = if (session.customCaPath == null) "" else "已配置私有 CA"
+                    setCertificateFiles(session.certPath, session.customCaPath)
+                    savedCertPassword = session.certPassword.takeIf { session.certPath != null }
                     _useClientIdMode.value = session.authMode == AuthMode.CLIENT_CREDENTIALS
                     if (_useClientIdMode.value) {
                         _clientId.value = session.username.orEmpty()
@@ -189,10 +201,26 @@ class LoginViewModel @Inject constructor(
         _twoFactorCode.value = value
         _twoFactorError.value = null
     }
-    fun onCertPasswordChanged(value: String) { formTouched = true; _certPassword.value = value }
+    fun onCertPasswordChanged(value: String) {
+        formTouched = true
+        savedCertPassword = null
+        _certPassword.value = value
+    }
+
+    private fun setCertificateFiles(certPath: String?, caPath: String?) {
+        savedCertPassword = null
+        _certPassword.value = ""
+        _certPath.value = certPath
+        _certFileName.value = if (certPath == null) "" else "已配置客户端证书"
+        _customCaPath.value = caPath
+        _customCaFileName.value = if (caPath == null) "" else "已配置私有 CA"
+    }
 
     fun selectAccount(account: StoredAccount) {
         accountSelectionJob?.cancel()
+        certificateImportJob?.cancel()
+        customCaImportJob?.cancel()
+        setCertificateFiles(account.certPath, account.customCaPath)
         selectedAccount = account
         formTouched = true
         _host.value = account.host
@@ -210,6 +238,13 @@ class LoginViewModel @Inject constructor(
         _isLoadingSavedCredential.value = true
         accountSelectionJob = viewModelScope.launch {
             try {
+                if (account.certPath != null) {
+                    val saved = sessionManager.getRememberedCertificatePassword(account)
+                    if (selectedAccount != account) return@launch
+                    if (_certPath.value == account.certPath && _certPassword.value.isEmpty()) {
+                        savedCertPassword = saved
+                    }
+                }
                 val secret = sessionManager.getRememberedCredential(account)
                 if (selectedAccount != account) return@launch
                 if (account.authMode == AuthMode.CLIENT_CREDENTIALS) {
@@ -247,7 +282,7 @@ class LoginViewModel @Inject constructor(
     }
 
     fun login() {
-        if (_isLoadingSavedCredential.value) return
+        if (_isLoadingSavedCredential.value || _uiState.value is LoginUiState.Loading) return
         val host = _host.value.trim().trimEnd('/')
         if (!host.startsWith("http://", true) && !host.startsWith("https://", true)) {
             _uiState.value = LoginUiState.Error("服务器地址必须以 http:// 或 https:// 开头")
@@ -263,19 +298,61 @@ class LoginViewModel @Inject constructor(
             try {
                 certificateImportJob?.join()
                 customCaImportJob?.join()
-                sessionManager.configureConnection(
-                    host = host,
-                    certPath = _certPath.value,
-                    certPassword = _certPassword.value.takeIf { _certPath.value != null },
-                    customCaPath = _customCaPath.value,
-                    allowInsecureHttp = _allowInsecureHttp.value
-                )
+                if (!prepareLoginConnection(host)) {
+                    _uiState.value = LoginUiState.Idle
+                    return@launch
+                }
                 if (_useClientIdMode.value) loginByClientId(host) else loginByPassword(host)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 _uiState.value = LoginUiState.Error(e.message ?: "登录配置失败")
             }
         }
+    }
+
+    private suspend fun prepareLoginConnection(host: String): Boolean {
+        val path = _certPath.value
+        val ca = _customCaPath.value
+        val allowHttp = _allowInsecureHttp.value
+        val saved = savedCertPassword
+        val input = _certPassword.value
+        fun stillCurrent() =
+            host == _host.value.trim().trimEnd('/') && allowHttp == _allowInsecureHttp.value &&
+                path == _certPath.value && ca == _customCaPath.value &&
+                saved == savedCertPassword && input == _certPassword.value &&
+                !_isLoadingSavedCredential.value && !_isImportingCertificate.value && !_isImportingCustomCa.value
+
+        val password = when {
+            path == null -> null
+            input.isEmpty() -> saved
+            else -> sessionManager.protectCertificatePassword(input.toCharArray())
+        }
+        if (!stillCurrent()) return false
+        if (path != null || ca != null) {
+            // Build and cache the candidate on IO without sending a request or replacing credentials.
+            val candidate = SessionSnapshot(
+                host = host,
+                certPath = path,
+                certPassword = password,
+                customCaPath = ca,
+                allowInsecureHttp = allowHttp,
+                connectionRevision = sessionManager.currentSession.connectionRevision + 1L
+            )
+            try {
+                retrofitClient.createApiService(host, candidate)
+            } catch (failure: CertificatePasswordException) {
+                if (!stillCurrent()) return false
+                savedCertPassword = null
+                _certPasswordRejected.value = true
+                throw failure
+            }
+            if (!stillCurrent()) return false
+        }
+        sessionManager.configureConnection(host, path, password, ca, allowHttp)
+        if (!stillCurrent()) return false
+        savedCertPassword = password
+        _certPassword.value = ""
+        return true
     }
 
     private suspend fun loginByPassword(host: String) {
@@ -348,6 +425,7 @@ class LoginViewModel @Inject constructor(
     }
 
     fun saveCertificate(uri: Uri) {
+        formTouched = true
         certificateImportJob?.cancel()
         certificateImportJob = viewModelScope.launch {
             _isImportingCertificate.value = true
@@ -360,7 +438,9 @@ class LoginViewModel @Inject constructor(
                 _certPath.value?.takeIf(stagedCertificateFiles::contains)
                     ?.let { deletePrivateFile(it) }
                 stagedCertificateFiles += path
-                sessionManager.saveCertificate(path, _certPassword.value)
+                sessionManager.saveCertificate(path, null)
+                savedCertPassword = null
+                _certPassword.value = ""
                 _certPath.value = path
                 _certFileName.value = "已配置客户端证书"
             } catch (e: Exception) {
@@ -382,12 +462,14 @@ class LoginViewModel @Inject constructor(
                 }
             sessionManager.saveCertificate(null, null)
             _certPath.value = null
+            savedCertPassword = null
             _certPassword.value = ""
             _certFileName.value = ""
         }
     }
 
     fun saveCustomCa(uri: Uri) {
+        formTouched = true
         customCaImportJob?.cancel()
         customCaImportJob = viewModelScope.launch {
             _isImportingCustomCa.value = true

@@ -11,6 +11,7 @@ import com.autopanel.core.data.session.SessionManager
 import com.autopanel.core.data.session.StoredAccount
 import com.autopanel.core.data.session.historyId
 import com.autopanel.core.data.session.mcpAccountId
+import com.autopanel.core.data.security.CertificatePassword
 import com.autopanel.core.data.security.PrivateCertificateFileStore
 import com.autopanel.core.mcp.McpAgentManager
 import com.autopanel.feature.backup.NetworkStorageAccountCleaner
@@ -69,7 +70,9 @@ data class AccountEditUi(
     val isImportingCertificate: Boolean = false,
     val isImportingCustomCa: Boolean = false,
     val isSaving: Boolean = false
-)
+) {
+    override fun toString() = "AccountEditUi([redacted])"
+}
 
 sealed interface AccountManagementEvent {
     data class Message(val text: String) : AccountManagementEvent
@@ -340,8 +343,9 @@ class AccountManagementViewModel @Inject constructor(
                     sessionManager.updateStoredAccountCertificate(
                         original = original,
                         updated = updated,
-                        certificatePassword = edit.certificatePassword
-                            .takeIf { updated.certPath != null }
+                        certificatePassword = updated.certPath?.let {
+                            sessionManager.protectCertificatePassword(edit.certificatePassword.toCharArray())
+                        }
                     )
                 } else {
                     sessionManager.updateStoredAccount(original, updated)
@@ -598,7 +602,7 @@ class AccountManagementViewModel @Inject constructor(
 private data class PendingEditRollback(
     val updated: StoredAccount,
     val original: StoredAccount,
-    val originalCertificatePassword: String?,
+    val originalCertificatePassword: CertificatePassword?,
     val certificatePasswordChanged: Boolean,
     val oldCertificatePaths: List<String>,
     val newCertificatePaths: List<String>

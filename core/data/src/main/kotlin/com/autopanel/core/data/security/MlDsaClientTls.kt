@@ -1,5 +1,6 @@
 package com.autopanel.core.data.security
 
+import org.bouncycastle.asn1.nist.NISTObjectIdentifiers
 import org.bouncycastle.jcajce.interfaces.MLDSAPrivateKey
 import org.bouncycastle.jcajce.spec.MLDSAParameterSpec
 import org.bouncycastle.jce.provider.BouncyCastleProvider
@@ -14,23 +15,33 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.X509TrustManager
 
+// Providers that do not know the key name may expose its X.509 algorithm OID.
+internal fun isMlDsaAlgorithm(name: String): Boolean =
+    name.startsWith("ML-DSA") || name.startsWith("MLDSA") ||
+        name == NISTObjectIdentifiers.id_ml_dsa_44.id ||
+        name == NISTObjectIdentifiers.id_ml_dsa_65.id ||
+        name == NISTObjectIdentifiers.id_ml_dsa_87.id
+
 /** Explicit providers leave Android's process-wide provider order and other accounts untouched. */
 internal object MlDsaClientTls {
     private val crypto = BouncyCastleProvider()
-    private val jsse = BouncyCastleJsseProvider(crypto)
+    private val jsse by lazy { BouncyCastleJsseProvider(crypto) }
 
-    fun socketFactory(file: File, pass: CharArray, trust: X509TrustManager): SSLSocketFactory {
-        val store = KeyStore.getInstance("PKCS12", crypto)
-        file.inputStream().use { store.load(it, pass) }
-        val aliases = store.aliases().asSequence().filter(store::isKeyEntry).toList()
-        if (aliases.isEmpty()) {
-            throw TlsConfigurationException("mTLS 文件缺少客户端私钥，请导入包含私钥的 .p12/.pfx 文件")
+    fun readIdentity(file: File, pass: CharArray): KeyStore =
+        KeyStore.getInstance("PKCS12", crypto).apply {
+            file.inputStream().use { load(it, pass) }
         }
-        val alias = aliases.singleOrNull()
-            ?: throw TlsConfigurationException("请为每个账户单独导出一份仅包含一个客户端身份的 mTLS 文件")
+
+    fun socketFactory(
+        store: KeyStore,
+        alias: String,
+        pass: CharArray,
+        trust: X509TrustManager
+    ): SSLSocketFactory {
         val key = store.getKey(alias, pass) as? MLDSAPrivateKey
-        if (key == null || key.parameterSpec != MLDSAParameterSpec.ml_dsa_65) {
-            throw TlsConfigurationException("无法使用此 mTLS 私钥，请检查算法和编码。ML-DSA 仅支持 ML-DSA-65")
+            ?: throw TlsConfigurationException(UNSUPPORTED_CLIENT_ALGORITHM)
+        if (key.parameterSpec.name != MLDSAParameterSpec.ml_dsa_65.name) {
+            throw TlsConfigurationException("不支持此 ML-DSA 参数集，当前仅支持 ML-DSA-65")
         }
         val certificate = store.getCertificate(alias)
             ?: throw TlsConfigurationException("mTLS 文件缺少对应的客户端证书")
@@ -52,6 +63,7 @@ private class MlDsaSocketFactory(private val delegate: SSLSocketFactory) : SSLSo
     private fun configure(socket: Socket): Socket {
         val tls = socket as BCSSLSocket
         tls.parameters = tls.parameters.apply {
+            // Set the socket default here. OkHttp also applies its TLS 1.3-only ConnectionSpec.
             protocols = arrayOf("TLSv1.3")
             endpointIdentificationAlgorithm = "HTTPS"
             signatureSchemes = arrayOf(

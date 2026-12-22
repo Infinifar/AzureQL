@@ -101,6 +101,8 @@ fun LoginScreen(
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val certFileName by viewModel.certFileName.collectAsStateWithLifecycle()
     val certPassword by viewModel.certPassword.collectAsStateWithLifecycle()
+    val hasSavedCertPassword by viewModel.hasSavedCertPassword.collectAsStateWithLifecycle()
+    val certPasswordRejected by viewModel.certPasswordRejected.collectAsStateWithLifecycle()
     val customCaFileName by viewModel.customCaFileName.collectAsStateWithLifecycle()
     val allowInsecureHttp by viewModel.allowInsecureHttp.collectAsStateWithLifecycle()
     val isImportingCertificate by viewModel.isImportingCertificate.collectAsStateWithLifecycle()
@@ -249,6 +251,8 @@ fun LoginScreen(
                 CertConfigSection(
                     certFileName = certFileName,
                     certPassword = certPassword,
+                    hasSavedCertPassword = hasSavedCertPassword,
+                    certPasswordRejected = certPasswordRejected,
                     customCaFileName = customCaFileName,
                     isImportingCertificate = isImportingCertificate,
                     isImportingCustomCa = isImportingCustomCa,
@@ -292,6 +296,8 @@ fun LoginScreen(
 private fun CertConfigSection(
     certFileName: String,
     certPassword: String,
+    hasSavedCertPassword: Boolean,
+    certPasswordRejected: Boolean,
     customCaFileName: String,
     isImportingCertificate: Boolean,
     isImportingCustomCa: Boolean,
@@ -323,7 +329,18 @@ private fun CertConfigSection(
         if (certFileName.isNotEmpty() || certPassword.isNotEmpty()) {
             OutlinedTextField(
                 value = certPassword, onValueChange = onPasswordChanged,
-                label = { Text(localizedText("证书密码", "Certificate password")) },
+                isError = certPasswordRejected,
+                supportingText = if (certPasswordRejected) {
+                    { Text(localizedText("请核对证书密码或更换证书文件", "Check the password or replace the certificate file")) }
+                } else null,
+                visualTransformation = PasswordVisualTransformation(),
+                label = {
+                    Text(
+                        if (hasSavedCertPassword) {
+                            localizedText("证书密码已保存，输入可替换", "Saved password · type to replace")
+                        } else localizedText("证书密码", "Certificate password")
+                    )
+                },
                 placeholder = { Text(localizedText("请输入证书密码", "Enter certificate password")) },
                 leadingIcon = { Icon(Icons.Default.Lock, null) },
                 singleLine = true, modifier = Modifier.fillMaxWidth(),

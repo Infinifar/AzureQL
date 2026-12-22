@@ -1,5 +1,6 @@
 package com.autopanel.core.data.session
 
+import com.autopanel.core.data.security.CertificatePassword
 import com.autopanel.core.data.remote.AutoPanelApiService
 import com.autopanel.core.data.remote.AutoPanelRetrofitClient
 import com.autopanel.core.model.ApiResponse
@@ -24,6 +25,7 @@ class SavedAccountSwitcherTest {
     private val operationGuard = mockk<AccountOperationGuard>()
     private lateinit var switcher: SavedAccountSwitcher
 
+    private val certPassword = mockk<CertificatePassword>()
     private val account = StoredAccount(
         host = "https://panel.example.com",
         username = "admin",
@@ -37,7 +39,7 @@ class SavedAccountSwitcherTest {
         switcher = SavedAccountSwitcher(sessionManager, retrofitClient, operationGuard)
         coEvery { operationGuard.canChangeActiveAccount() } returns true
         coEvery { sessionManager.getRememberedCredential(account) } returns "remembered-password"
-        coEvery { sessionManager.getRememberedCertificatePassword(account) } returns "cert-password"
+        coEvery { sessionManager.getRememberedCertificatePassword(account) } returns certPassword
         coEvery { retrofitClient.createApiService(any(), any()) } returns api
         every { retrofitClient.cancelAllRequests() } returns Unit
     }
@@ -56,13 +58,13 @@ class SavedAccountSwitcherTest {
 
         assertEquals(SavedAccountSwitchResult.Success, result)
         assertEquals(account.certPath, profile.captured.certPath)
-        assertEquals("cert-password", profile.captured.certPassword)
+        assertEquals(certPassword, profile.captured.certPassword)
         assertEquals(account.customCaPath, profile.captured.customCaPath)
         coVerify(exactly = 1) {
             sessionManager.activateStoredAccount(
                 account,
                 "remembered-password",
-                "cert-password",
+                certPassword,
                 "new-token"
             )
         }
@@ -95,7 +97,7 @@ class SavedAccountSwitcherTest {
             sessionManager.activateStoredAccount(
                 account,
                 "remembered-password",
-                "cert-password",
+                certPassword,
                 "two-factor-token"
             )
         }
