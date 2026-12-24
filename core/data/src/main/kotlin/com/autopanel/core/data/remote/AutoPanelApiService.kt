@@ -167,7 +167,7 @@ interface AutoPanelApiService {
     suspend fun deleteTasks(@Body ids: List<Int>): ApiResponse<Unit>
 
     @PUT("api/crons/run")
-    suspend fun runTasks(@Body ids: List<Int>): ApiResponse<Unit>
+    suspend fun runTasks(@Body ids: List<Int>): ApiResponse<List<TaskRunReceipt>>
 
     @PUT("api/crons/stop")
     suspend fun stopTasks(@Body ids: List<Int>): ApiResponse<Unit>

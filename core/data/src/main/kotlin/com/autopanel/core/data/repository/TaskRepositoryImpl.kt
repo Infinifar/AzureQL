@@ -1,8 +1,16 @@
 package com.autopanel.core.data.repository
 
+import com.autopanel.core.data.remote.LocalNetworkPermissionException
+import kotlinx.serialization.SerializationException
+import java.io.IOException
+import java.net.ConnectException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 import com.autopanel.core.data.remote.AutoPanelApiService
 import com.autopanel.core.data.cache.ResponseCache
 import com.autopanel.core.domain.TaskRepository
+import com.autopanel.core.model.TaskSubmission
 import com.autopanel.core.model.TaskCreateRequest
 import com.autopanel.core.model.TaskDraft
 import com.autopanel.core.model.TaskInfo
@@ -104,7 +112,23 @@ class TaskRepositoryImpl @Inject constructor(
     }
 
     override suspend fun deleteTasks(ids: List<Int>) = apiCall { api.deleteTasks(ids) }
-    override suspend fun runTasks(ids: List<Int>) = apiCall { api.runTasks(ids) }
+    override suspend fun runTasks(ids: List<Int>): Result<TaskSubmission> = try {
+        val response = api.runTasks(ids.distinct())
+        if (response.code == 200) Result.success(TaskSubmission(ids, response.data.orEmpty()))
+        else Result.failure(Exception(response.message ?: "提交任务失败"))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // Only an ambiguous response should prompt the user to check history before retrying.
+        when (e) {
+            is LocalNetworkPermissionException, is ConnectException, is UnknownHostException,
+            is SSLHandshakeException, is SSLPeerUnverifiedException -> Result.failure(e)
+            is IOException, is SerializationException -> Result.success(TaskSubmission(ids, emptyList()))
+            else -> Result.failure(e)
+        }
+    } finally {
+        responseCache.invalidate(ResponseCache.TASKS_PREFIX)
+    }
     override suspend fun stopTasks(ids: List<Int>) = apiCall { api.stopTasks(ids) }
     override suspend fun enableTasks(ids: List<Int>) = apiCall { api.enableTasks(ids) }
     override suspend fun disableTasks(ids: List<Int>) = apiCall { api.disableTasks(ids) }

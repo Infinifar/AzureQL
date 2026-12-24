@@ -16,7 +16,7 @@ import kotlinx.serialization.json.JsonEncoder
 /** 任务状态码 */
 object TaskStatus {
     const val RUNNING = 0
-    const val QUEUED = 1      // status == 0.5
+    const val QUEUED = 1      // UI code, distinct from the server value (3)
     const val IDLE = 2
     const val DISABLED = 3
     const val UNKNOWN = 4
@@ -31,7 +31,7 @@ data class TaskInfo(
     val name: String? = null,
     val command: String? = null,
     val schedule: String? = null,
-    val status: Double? = null,   // 0=running, 0.5=queued, 1=idle
+    val status: Double? = null,   // QingLong wire values: running 0, idle 1, disabled 2, queued 3
     val pid: Int? = null,
     @SerialName("isDisabled") val isDisabled: Int? = null,
     @SerialName("isSystem") val isSystem: Int? = null,
@@ -52,9 +52,9 @@ data class TaskInfo(
 ) {
     val statusCode: Int
         get() = when {
-            isDisabled == 1 -> TaskStatus.DISABLED
-            status != null && status <= 0.0 -> TaskStatus.RUNNING
-            status != null && status <= 0.5 -> TaskStatus.QUEUED
+            isDisabled == 1 || status == 2.0 -> TaskStatus.DISABLED
+            status == 0.0 -> TaskStatus.RUNNING
+            status == 3.0 || status == 0.5 -> TaskStatus.QUEUED
             else -> TaskStatus.IDLE
         }
 

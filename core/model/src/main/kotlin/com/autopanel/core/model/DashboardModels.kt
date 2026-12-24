@@ -55,7 +55,9 @@ data class DashboardSystem(
     @SerialName("heapUsed") val heapUsed: Int? = null,
     @SerialName("heapTotal") val heapTotal: Int? = null,
     @SerialName("loadAvg") val loadAvg: List<Double>? = null,
-    val cpus: Int? = null
+    val cpus: Double? = null,
+    val hostCpus: Int? = null,
+    val hostMemory: Long? = null
 )
 
 /** GET /api/dashboard/runtime */

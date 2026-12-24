@@ -1,5 +1,6 @@
 package com.autopanel.core.mcp
 
+import com.autopanel.core.model.TaskRunReceipt
 import com.autopanel.core.domain.DependencyRepository
 import com.autopanel.core.domain.EnvRepository
 import com.autopanel.core.domain.ScriptDraftUploadResult
@@ -206,7 +207,9 @@ class RunTaskTool @Inject constructor(
     override val definition = taskExecutionDefinition("run_task", "Run one QingLong task after confirmation.")
 
     override suspend fun invoke(context: McpCallContext, arguments: JsonObject): McpToolOutcome =
-        mutateTask(context, arguments, repository, operationManager, definition) { id -> repository.runTasks(listOf(id)) }
+        mutateTask(context, arguments, repository, operationManager, definition) { id ->
+            repository.runTasks(listOf(id)).map { it.receipts.singleOrNull() ?: TaskRunReceipt(id, "", "unknown") }
+        }
 }
 
 class StopTaskTool @Inject constructor(
@@ -216,7 +219,7 @@ class StopTaskTool @Inject constructor(
     override val definition = taskExecutionDefinition("stop_task", "Stop one QingLong task after confirmation.")
 
     override suspend fun invoke(context: McpCallContext, arguments: JsonObject): McpToolOutcome =
-        mutateTask(context, arguments, repository, operationManager, definition) { id -> repository.stopTasks(listOf(id)) }
+        mutateTask(context, arguments, repository, operationManager, definition) { id -> repository.stopTasks(listOf(id)).map { null } }
 }
 
 class InstallDependencyTool @Inject constructor(
@@ -550,7 +553,7 @@ private suspend fun mutateTask(
     repository: TaskRepository,
     operationManager: McpOperationManager,
     definition: McpToolDefinition,
-    action: suspend (Int) -> Result<Unit>
+    action: suspend (Int) -> Result<TaskRunReceipt?>
 ): McpToolOutcome {
     val id = arguments.number("id")
     if (id <= 0) return invalid("id must be positive")
@@ -559,7 +562,7 @@ private suspend fun mutateTask(
     val summary = "task=${task.name.orEmpty().take(140)}#$id"
     return controlled(context, arguments, operationManager, definition, summary) { operationId ->
         action(id).fold(
-            onSuccess = { taskMutationSuccess(operationId, id, task.name.orEmpty()) },
+            onSuccess = { taskMutationSuccess(operationId, id, task.name.orEmpty(), it) },
             onFailure = { unavailable() }
         )
     }
@@ -854,13 +857,18 @@ private fun invalidEnv() = invalid(
 private fun invalidTask() = invalid(
     "Task fields are invalid; normal tasks require a schedule and task_before/task_after cannot contain the task command"
 )
-private fun taskMutationSuccess(operationId: String, id: Int?, name: String) = McpToolOutcome.Success(
+private fun taskMutationSuccess(operationId: String, id: Int?, name: String, receipt: TaskRunReceipt? = null) = McpToolOutcome.Success(
     buildJsonObject {
         put("ok", true)
         put("operation_id", operationId)
         id?.let { put("task_id", it) }
         put("name", name)
-        put("submitted", true)
+        put("submitted", receipt?.queued ?: true)
+        receipt?.let {
+            put("state", it.state)
+            if (it.triggerId.isNotBlank()) put("trigger_id", it.triggerId)
+            it.reason?.let { reason -> put("reason", reason) }
+        }
     },
     "task=${name.take(140)}${id?.let { "#$it" }.orEmpty()}"
 )

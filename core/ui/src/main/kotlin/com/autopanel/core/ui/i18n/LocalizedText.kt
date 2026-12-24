@@ -55,6 +55,13 @@ private val englishTransientPluralRules = listOf(
 )
 
 private val messageReplacements = listOf(
+    "任务已加入队列" to "Task queued",
+    "任务正在运行，已跳过本次触发" to "Already running, skipped this trigger",
+    "已排队 " to "Queued ",
+    "已跳过 " to "Skipped ",
+    "未确认 " to "Unconfirmed ",
+    "请先核对触发记录" to "Check trigger history before retrying",
+    "提交任务失败" to "Failed to submit tasks",
     "请允许 AzureQL 访问局域网后重试" to "Allow AzureQL to access your local network, then try again",
     "恢复请求已提交，请允许 AzureQL 访问局域网后检查服务器状态" to
         "Restore was submitted. Allow AzureQL to access your local network, then check the server status",

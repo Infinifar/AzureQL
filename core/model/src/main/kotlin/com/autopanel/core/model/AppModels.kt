@@ -55,6 +55,17 @@ object AppScopes {
         DEPENDENCIES
     )
 
+    fun options(resource: String): List<String?> = buildList {
+        add(null)
+        if (resource != SYSTEM) add("$resource:read")
+        add(resource)
+    }
+
+    fun select(scopes: Set<String>, resource: String, scope: String?): Set<String> {
+        require(resource in ALL && scope in options(resource))
+        return scopes - resource - "$resource:read" + listOfNotNull(scope)
+    }
+
     fun label(scope: String): String = when (scope) {
         ENVS -> "环境变量"
         CRONS -> "定时任务"

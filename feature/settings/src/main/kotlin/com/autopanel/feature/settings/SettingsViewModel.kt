@@ -1,5 +1,6 @@
 package com.autopanel.feature.settings
 
+import com.autopanel.core.model.AppScopes
 import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
@@ -496,12 +497,8 @@ class SettingsViewModel @Inject constructor(
 
     fun onAppNameChanged(v: String) { _uiState.update { it.copy(editAppName = v) } }
 
-    fun toggleAppScope(scope: String) {
-        _uiState.update {
-            val scopes = it.editAppScopes.toMutableSet()
-            if (!scopes.add(scope)) scopes.remove(scope)
-            it.copy(editAppScopes = scopes)
-        }
+    fun selectAppScope(resource: String, scope: String?) {
+        _uiState.update { it.copy(editAppScopes = AppScopes.select(it.editAppScopes, resource, scope)) }
     }
 
     fun saveApp() {

@@ -66,7 +66,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -251,20 +251,24 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(settingsText("权限", "Scopes"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AppScopes.ALL.forEach { scope ->
-                        Row(
-                            Modifier.fillMaxWidth().toggleable(
-                                value = scope in state.editAppScopes,
-                                role = Role.Checkbox,
-                                onValueChange = { viewModel.toggleAppScope(scope) }
-                            ),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = scope in state.editAppScopes,
-                                onCheckedChange = null
-                            )
-                            Text(appScopeLabel(scope), style = MaterialTheme.typography.bodyMedium)
+                    AppScopes.ALL.forEach { resource ->
+                        Text(appScopeLabel(resource), style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val options = AppScopes.options(resource)
+                            val current = options.lastOrNull { it in state.editAppScopes }
+                            options.forEach { scope ->
+                                FilterChip(
+                                    selected = current == scope,
+                                    onClick = { viewModel.selectAppScope(resource, scope) },
+                                    label = {
+                                        Text(when (scope) {
+                                            null -> settingsText("无", "None")
+                                            resource -> settingsText("读写", "Full")
+                                            else -> settingsText("只读", "Read")
+                                        })
+                                    }
+                                )
+                            }
                         }
                     }
                 }
@@ -1347,7 +1351,9 @@ private fun appScopeLabel(scope: String, isEnglish: Boolean): String = when (sco
     AppScopes.DASHBOARD -> if (isEnglish) "Dashboard" else "仪表盘"
     AppScopes.SUBSCRIPTIONS -> if (isEnglish) "Subscriptions" else "订阅管理"
     AppScopes.DEPENDENCIES -> if (isEnglish) "Dependencies" else "依赖管理"
-    else -> scope
+    else -> if (scope.endsWith(":read")) {
+        appScopeLabel(scope.removeSuffix(":read"), isEnglish) + if (isEnglish) " (read)" else "（只读）"
+    } else scope
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {

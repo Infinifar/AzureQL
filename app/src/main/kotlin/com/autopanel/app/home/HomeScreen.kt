@@ -122,7 +122,7 @@ private val EmptySystem = DashboardSystem(
     platform = null,
     uptime = 0,
     memUsagePercent = "0",
-    cpus = 0
+    cpus = 0.0
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -839,7 +839,7 @@ private fun SystemCard(system: DashboardSystem?, onLongPress: () -> Unit) {
             CardHeader(localizedText("系统状态", "System status"), Icons.Default.MonitorHeart)
             Row(Modifier.fillMaxWidth()) {
                 StatTile(Icons.Default.Computer, system.platform ?: "--", localizedText("平台", "Platform"), Modifier.weight(1f))
-                StatTile(Icons.Default.Speed, system.cpus.fmt(), localizedText("CPU 核数", "CPU cores"), Modifier.weight(1f))
+                StatTile(Icons.Default.Speed, system.cpus?.toString()?.removeSuffix(".0") ?: "--", localizedText("CPU 核数", "CPU cores"), Modifier.weight(1f))
                 StatTile(Icons.Default.Memory, system.memUsagePercent?.let { "$it%" } ?: "--", localizedText("内存", "Memory"), Modifier.weight(1f))
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))

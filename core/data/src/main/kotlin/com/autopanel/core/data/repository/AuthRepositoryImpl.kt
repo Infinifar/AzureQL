@@ -58,6 +58,10 @@ class AuthRepositoryImpl @Inject constructor(
     }
 
     override suspend fun logout(): Result<Unit> {
+        if (sessionManager.getSession().authMode == AuthMode.CLIENT_CREDENTIALS) {
+            sessionManager.clearSession()
+            return Result.success(Unit)
+        }
         return try {
             val host = sessionManager.getSession().host
                 ?: return Result.failure(Exception("服务器地址未设置"))

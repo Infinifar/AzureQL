@@ -42,6 +42,19 @@ class TaskRepositoryImplTest {
     private val cache = mockk<ResponseCache>(relaxed = true)
     private val repository = TaskRepositoryImpl(provider, cache)
 
+    @Test fun runDistinguishesPreflightFailureFromLostResponse() = runTest {
+        val ids = listOf(8)
+        val denied = com.autopanel.core.data.remote.LocalNetworkPermissionException()
+        coEvery { api.runTasks(ids) } throws denied
+        assertEquals(denied, repository.runTasks(ids).exceptionOrNull())
+        coEvery { api.runTasks(ids) } throws java.net.SocketTimeoutException()
+        assertEquals(1, repository.runTasks(ids).getOrThrow().unknown)
+        val configuration = IllegalStateException("configuration")
+        every { provider.get() } throws configuration
+        assertEquals(configuration, repository.runTasks(ids).exceptionOrNull())
+        coVerify(exactly = 2) { api.runTasks(ids) }
+    }
+
     @Test
     fun `updating a task preserves all extra schedule fields`() = runTest {
         val task = Json.decodeFromString<TaskInfo>("""{"id":8,"name":"daily","command":"task test.py","schedule":"@daily","extra_schedules":[{"schedule":"0 2 * * *","remarks":"keep","custom":{"n":2}}]}""")

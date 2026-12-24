@@ -18,7 +18,7 @@ interface TaskRepository {
     suspend fun addTask(draft: TaskDraft): Result<Unit>
     suspend fun updateTask(draft: TaskDraft): Result<Unit>
     suspend fun deleteTasks(ids: List<Int>): Result<Unit>
-    suspend fun runTasks(ids: List<Int>): Result<Unit>
+    suspend fun runTasks(ids: List<Int>): Result<TaskSubmission>
     suspend fun stopTasks(ids: List<Int>): Result<Unit>
     suspend fun enableTasks(ids: List<Int>): Result<Unit>
     suspend fun disableTasks(ids: List<Int>): Result<Unit>

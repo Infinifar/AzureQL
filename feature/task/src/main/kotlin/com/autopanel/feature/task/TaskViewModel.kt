@@ -340,7 +340,18 @@ class TaskViewModel @Inject constructor(
         task.id?.let { batchStop(listOf(it)) }
     }
 
-    fun batchRun(ids: List<Int>) = batchOp(ids) { taskRepo.runTasks(it) }
+    fun batchRun(ids: List<Int>) = batchOp(ids) { selected ->
+        taskRepo.runTasks(selected).onSuccess { result ->
+            val receipt = result.receipts.singleOrNull()
+            val message = when {
+                result.unknown > 0 -> "已排队 ${result.queued}，已跳过 ${result.skipped}，未确认 ${result.unknown}，请先核对触发记录"
+                result.queued == 1 && result.skipped == 0 -> "任务已加入队列"
+                receipt?.reason == "overlap" -> "任务正在运行，已跳过本次触发"
+                else -> "已排队 ${result.queued}，已跳过 ${result.skipped}"
+            }
+            _events.trySend(TaskEvent.Message(message))
+        }
+    }
     fun batchStop(ids: List<Int>) = batchOp(ids) { taskRepo.stopTasks(it) }
     fun batchEnable(ids: List<Int>) = batchOp(ids) { taskRepo.enableTasks(it) }
     fun batchDisable(ids: List<Int>) = batchOp(ids) { taskRepo.disableTasks(it) }
@@ -425,7 +436,7 @@ class TaskViewModel @Inject constructor(
     fun batchUnpinSelected() = batchUnpin(_uiState.value.selectedIds.toList())
     fun batchDeleteSelected() = batchDelete(_uiState.value.selectedIds.toList())
 
-    private fun batchOp(ids: List<Int>, op: suspend (List<Int>) -> Result<Unit>) {
+    private fun <T> batchOp(ids: List<Int>, op: suspend (List<Int>) -> Result<T>) {
         if (ids.isEmpty()) return
         viewModelScope.launch {
             op(ids)
