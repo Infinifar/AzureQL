@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
@@ -41,6 +42,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -142,10 +144,10 @@ fun DepScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                DeleteConfirmButton {
                     showBatchDeleteConfirm = false
                     viewModel.batchDeleteSelected()
-                }) { Text(localizedText("删除", "Delete")) }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showBatchDeleteConfirm = false }) { Text(localizedText("取消", "Cancel")) }
@@ -168,14 +170,7 @@ fun DepScreen(
                     DependencyDeleteExplanation(listOf(dep))
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = viewModel::confirmDelete,
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
-                    )
-                ) { Text(localizedText("删除", "Delete")) }
-            },
+            confirmButton = { DeleteConfirmButton(onClick = viewModel::confirmDelete) },
             dismissButton = {
                 TextButton(onClick = viewModel::dismissDelete) { Text(localizedText("取消", "Cancel")) }
             }
@@ -505,7 +500,7 @@ private fun DepTypeChip(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DepBatchTopBar(
+internal fun DepBatchTopBar(
     selectedCount: Int,
     onBack: () -> Unit,
     onSelectAll: () -> Unit,
@@ -520,7 +515,13 @@ private fun DepBatchTopBar(
         actions = {
             IconButton(onClick = onSelectAll) { Icon(Icons.Default.SelectAll, localizedText("全选", "Select all")) }
             TextButton(onClick = onReinstall, enabled = selectedCount > 0) { Text(localizedText("重装", "Reinstall")) }
-            TextButton(onClick = onDelete, enabled = selectedCount > 0) { Text("🗑") }
+            IconButton(
+                onClick = onDelete,
+                enabled = selectedCount > 0,
+                colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.error)
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = localizedText("删除", "Delete"))
+            }
         }
     )
 }
@@ -588,6 +589,16 @@ private fun AddDepDialog(
             TextButton(onClick = onDismiss) { Text(localizedText("取消", "Cancel")) }
         }
     )
+}
+
+@Composable
+private fun DeleteConfirmButton(onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+    ) {
+        Text(localizedText("删除", "Delete"))
+    }
 }
 
 @Composable

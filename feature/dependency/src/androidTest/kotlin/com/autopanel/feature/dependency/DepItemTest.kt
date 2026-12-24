@@ -1,8 +1,11 @@
 package com.autopanel.feature.dependency
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -16,6 +19,29 @@ class DepItemTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun batchDeleteIconRequiresSelectionAndRequestsConfirmation() {
+        val selectedCount = mutableIntStateOf(0)
+        var requests = 0
+        composeRule.setContent {
+            MaterialTheme {
+                DepBatchTopBar(
+                    selectedCount = selectedCount.intValue,
+                    onBack = {},
+                    onSelectAll = { selectedCount.intValue = 2 },
+                    onReinstall = {},
+                    onDelete = { requests++ }
+                )
+            }
+        }
+
+        val delete = composeRule.onNode(hasContentDescription("删除") or hasContentDescription("Delete"))
+        delete.assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNode(hasContentDescription("全选") or hasContentDescription("Select all")).performClick()
+        delete.assertIsEnabled().performClick()
+        assertEquals(1, requests)
+    }
 
     @Test
     fun bothCheckActionsShareOneRowAndSendTheirOwnPackageType() {
