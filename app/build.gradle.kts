@@ -7,7 +7,7 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
-val appVersionCode = 34
+val appVersionCode = 35
 val appVersionName = "2.5.1"
 
 fun buildConfigString(value: String): String =

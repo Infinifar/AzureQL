@@ -1,5 +1,6 @@
 package com.autopanel.feature.env
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -18,14 +19,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Warning
@@ -60,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.autopanel.core.ui.components.BatchTopBar
 import com.autopanel.core.ui.i18n.localizedText
 import com.autopanel.core.ui.i18n.englishQuantity
 import com.autopanel.core.ui.i18n.isEnglishUi
@@ -68,7 +65,10 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EnvScreen(viewModel: EnvViewModel = hiltViewModel()) {
+fun EnvScreen(
+    isPageVisible: Boolean = true,
+    viewModel: EnvViewModel = hiltViewModel()
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -86,6 +86,8 @@ fun EnvScreen(viewModel: EnvViewModel = hiltViewModel()) {
         if (uri != null) viewModel.exportEnvs(uri)
     }
     val currentEnglishUi by rememberUpdatedState(isEnglishUi())
+
+    BackHandler(enabled = isPageVisible && state.isBatchMode, onBack = viewModel::toggleBatchMode)
 
     LaunchedEffect(viewModel.events) {
         viewModel.events.collect { event ->
@@ -172,9 +174,9 @@ fun EnvScreen(viewModel: EnvViewModel = hiltViewModel()) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             when {
-                state.isBatchMode -> EnvBatchTopBar(
+                state.isBatchMode -> BatchTopBar(
                     selectedCount = state.selectedIds.size,
-                    totalCount = state.envs.size,
+                    totalCount = remember(state.envs) { state.envs.count { it.id != null } },
                     onBack = viewModel::toggleBatchMode,
                     onSelectAll = viewModel::selectAll,
                     onEnable = viewModel::batchEnableSelected,
@@ -360,59 +362,4 @@ private fun EnvDefaultTopBar(
             }
         )
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun EnvBatchTopBar(
-    selectedCount: Int,
-    totalCount: Int,
-    onBack: () -> Unit,
-    onSelectAll: () -> Unit,
-    onEnable: () -> Unit,
-    onDisable: () -> Unit,
-    onPin: () -> Unit,
-    onUnpin: () -> Unit,
-    onDelete: () -> Unit
-) {
-    var showMore by remember { mutableStateOf(false) }
-    TopAppBar(
-        title = {
-            Text(localizedText("已选 $selectedCount / $totalCount", "$selectedCount / $totalCount selected"))
-        },
-        navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.Default.Close, localizedText("退出批量", "Exit batch mode")) }
-        },
-        actions = {
-            IconButton(onClick = onSelectAll) { Icon(Icons.Default.SelectAll, localizedText("全选", "Select all")) }
-            IconButton(onClick = onEnable, enabled = selectedCount > 0) {
-                Icon(Icons.Default.CheckCircle, localizedText("启用", "Enable"))
-            }
-            IconButton(onClick = onDisable, enabled = selectedCount > 0) {
-                Icon(Icons.Default.Block, localizedText("禁用", "Disable"))
-            }
-            IconButton(onClick = onDelete, enabled = selectedCount > 0) {
-                Icon(Icons.Default.Delete, localizedText("删除", "Delete"), tint = MaterialTheme.colorScheme.error)
-            }
-            Box {
-                IconButton(onClick = { showMore = true }) {
-                    Icon(Icons.Default.MoreVert, localizedText("更多", "More"))
-                }
-                DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
-                    DropdownMenuItem(
-                        text = { Text(localizedText("置顶", "Pin")) },
-                        onClick = { showMore = false; onPin() },
-                        enabled = selectedCount > 0,
-                        leadingIcon = { Icon(Icons.Default.PushPin, null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(localizedText("取消置顶", "Unpin")) },
-                        onClick = { showMore = false; onUnpin() },
-                        enabled = selectedCount > 0,
-                        leadingIcon = { Icon(Icons.Default.PushPin, null) }
-                    )
-                }
-            }
-        }
-    )
 }

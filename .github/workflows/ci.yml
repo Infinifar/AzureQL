@@ -12,6 +12,11 @@ on:
         type: boolean
         required: false
         default: false
+      build_signed_apk:
+        description: '生成签名 APK 供重发前验证，不自动替换已发布的附件'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -40,7 +45,10 @@ jobs:
         run: ./gradlew :app:assembleDebug testDebugUnitTest lintDebug
 
       - name: Compile Compose UI tests
-        run: ./gradlew :feature:backup:compileDebugAndroidTestKotlin :feature:log:compileDebugAndroidTestKotlin :feature:settings:compileDebugAndroidTestKotlin
+        run: >-
+          ./gradlew :feature:backup:compileDebugAndroidTestKotlin :feature:log:compileDebugAndroidTestKotlin
+          :feature:settings:compileDebugAndroidTestKotlin :feature:env:compileDebugAndroidTestKotlin
+          :feature:dependency:compileDebugAndroidTestKotlin :feature:mcp:compileDebugAndroidTestKotlin
 
       - name: Report APK size
         shell: bash
@@ -59,7 +67,7 @@ jobs:
           path: app/build/outputs/apk/debug/AzureQL-*-debug.apk
 
   release:
-    if: github.event_name == 'workflow_dispatch' && inputs.create_release
+    if: github.event_name == 'workflow_dispatch' && (inputs.create_release || inputs.build_signed_apk)
     needs: verify
     runs-on: ubuntu-latest
     permissions:
@@ -114,7 +122,17 @@ jobs:
           test -n "$version"
           echo "name=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Upload signed APK for verification
+        if: inputs.build_signed_apk
+        uses: actions/upload-artifact@v6
+        with:
+          name: AzureQL-signed
+          path: app/build/outputs/apk/release/AzureQL-*-release.apk
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Create Release
+        if: inputs.create_release && !inputs.build_signed_apk
         uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.version.outputs.name }}

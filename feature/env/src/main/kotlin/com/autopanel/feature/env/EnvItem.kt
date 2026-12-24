@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,25 +53,29 @@ fun EnvItem(
     val disabledColor = Color(0xFFC62828)
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(
-                onClick = { if (isBatchMode) onToggleSelection() },
-                onLongClick = { if (!isBatchMode) onLongPress() }
-            ),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            containerColor = if (isBatchMode && isSelected) MaterialTheme.colorScheme.secondaryContainer
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (isBatchMode) Modifier.toggleable(
+                        value = isSelected,
+                        enabled = env.id != null,
+                        role = Role.Checkbox,
+                        onValueChange = { onToggleSelection() }
+                    ) else Modifier.combinedClickable(onClick = {}, onLongClick = onLongPress)
+                )
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (isBatchMode) {
-                Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection() })
-                Spacer(Modifier.width(4.dp))
+                Checkbox(checked = isSelected, onCheckedChange = null, enabled = env.id != null)
+                Spacer(Modifier.width(12.dp))
             }
 
             Column(modifier = Modifier.weight(1f)) {

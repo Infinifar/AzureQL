@@ -156,7 +156,7 @@ fun AutoPanelNavScaffold(onLogout: () -> Unit) {
                             openScriptPath = openScriptPath,
                             openRequestId = scriptOpenRequestId.longValue
                         )
-                        3 -> EnvScreen()
+                        3 -> EnvScreen(isPageVisible = mainPagerState.settledPage == page)
                         4 -> SettingsScreen(
                             onLogout = onLogout,
                             onOpenAccounts = { navController.navigate(AccountManagementRoute) },

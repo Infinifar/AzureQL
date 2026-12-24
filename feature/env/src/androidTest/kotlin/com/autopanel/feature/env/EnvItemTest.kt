@@ -1,7 +1,10 @@
 package com.autopanel.feature.env
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -10,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import com.autopanel.core.model.EnvInfo
 import com.autopanel.core.model.EnvStatus
+import com.autopanel.core.ui.components.BatchTopBar
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -18,6 +22,34 @@ class EnvItemTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun selectionActionsAreOnlyInOverflowAndExcludeTaskActions() {
+        var enabled = 0
+        composeRule.setContent {
+            MaterialTheme {
+                BatchTopBar(
+                    selectedCount = 1, totalCount = 1,
+                    onBack = {}, onSelectAll = {}, onEnable = { enabled++ }, onDisable = {},
+                    onPin = {}, onUnpin = {}, onDelete = {}
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("启用").assertDoesNotExist()
+        composeRule.onNodeWithText("已选 1 / 1").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("更多").performClick()
+        composeRule.onNodeWithText("清空选择").assertIsDisplayed()
+        composeRule.onNodeWithText("执行").assertDoesNotExist()
+        composeRule.onNodeWithText("停止").assertDoesNotExist()
+        composeRule.onNodeWithText("启用").performClick()
+        assertEquals(1, enabled)
+    }
+
+    @Test
+    fun itemWithoutIdCannotBeSelected() {
+        setItem(EnvInfo(name = "NO_ID"), isBatchMode = true)
+        composeRule.onNodeWithText("NO_ID").assertIsNotEnabled()
+    }
 
     @Test
     fun pinnedItemExposesUnpinAndForwardsAction() {
@@ -54,6 +86,7 @@ class EnvItemTest {
             onToggleSelection = { selections += 1 }
         )
 
+        composeRule.onAllNodes(isToggleable()).assertCountEquals(1)
         composeRule.onNodeWithText("已禁用").assertIsDisplayed()
         composeRule.onNodeWithText("DISABLED_TOKEN").performClick()
 

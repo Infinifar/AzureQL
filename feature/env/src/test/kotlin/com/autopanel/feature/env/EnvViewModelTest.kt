@@ -53,6 +53,67 @@ class EnvViewModelTest {
     }
 
     @Test
+    fun `select all ignores missing ids and toggles back to empty`() = runTest(dispatcher) {
+        coEvery { repository.getEnvs(any()) } returns Result.success(
+            listOf(EnvInfo(id = 1), EnvInfo(id = 2), EnvInfo(id = null))
+        )
+        val vm = EnvViewModel(repository, context)
+        advanceUntilIdle()
+        vm.toggleBatchMode()
+        vm.toggleSelection(99)
+        assertTrue(vm.uiState.value.selectedIds.isEmpty())
+        vm.selectAll()
+        assertEquals(setOf(1, 2), vm.uiState.value.selectedIds)
+        vm.selectAll()
+        assertTrue(vm.uiState.value.selectedIds.isEmpty())
+        vm.toggleSelection(2)
+        vm.batchDeleteSelected()
+        vm.toggleBatchMode()
+        assertFalse(vm.uiState.value.showDeleteConfirm)
+        assertTrue(vm.uiState.value.selectedIds.isEmpty())
+    }
+
+    @Test
+    fun `refresh removes stale ids and invalidates a pending delete`() = runTest(dispatcher) {
+        coEvery { repository.getEnvs(any()) } returnsMany listOf(
+            Result.success(listOf(EnvInfo(id = 1), EnvInfo(id = 2))),
+            Result.success(listOf(EnvInfo(id = 2), EnvInfo(id = 3)))
+        )
+        val vm = EnvViewModel(repository, context)
+        advanceUntilIdle()
+        vm.toggleBatchMode()
+        vm.selectAll()
+        vm.batchDeleteSelected()
+        assertTrue(vm.uiState.value.showDeleteConfirm)
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(setOf(2), vm.uiState.value.selectedIds)
+        assertFalse(vm.uiState.value.showDeleteConfirm)
+        vm.confirmDeleteSelected()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { repository.deleteEnvs(any()) }
+    }
+
+    @Test
+    fun `an older remote search cannot replace the current selection`() = runTest(dispatcher) {
+        coEvery { repository.getEnvs("slow") } coAnswers {
+            delay(900)
+            Result.success(listOf(EnvInfo(id = 1)))
+        }
+        coEvery { repository.getEnvs("latest") } returns Result.success(listOf(EnvInfo(id = 2)))
+        val vm = EnvViewModel(repository, context)
+        vm.onSearch("slow")
+        testScheduler.runCurrent()
+        vm.onSearch("latest")
+        testScheduler.runCurrent()
+        vm.toggleBatchMode()
+        vm.selectAll()
+        advanceUntilIdle()
+        assertEquals(listOf(2), vm.uiState.value.envs.map { it.id })
+        assertEquals(setOf(2), vm.uiState.value.selectedIds)
+    }
+
+    @Test
     fun `pin updates item and calls official pin endpoint`() = runTest(dispatcher) {
         val original = EnvInfo(id = 7, name = "JD_COOKIE", value = "secret", isPinned = 0)
         val pinned = original.copy(isPinned = 1)

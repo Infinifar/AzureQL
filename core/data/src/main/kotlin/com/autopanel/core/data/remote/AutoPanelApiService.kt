@@ -4,6 +4,7 @@ import com.autopanel.core.model.*
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
 import okhttp3.ResponseBody
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import retrofit2.Call
@@ -263,7 +264,7 @@ interface AutoPanelApiService {
     suspend fun scriptEntries(@Query("path") path: String, @Query("after") after: String?): DirectoryPage<ScriptFile>
 
     @POST("api/scripts/entries/check")
-    suspend fun checkScriptEntries(@Body versions: List<List<String?>>): DirectoryCheck
+    suspend fun checkScriptEntries(@Body versions: JsonArray): DirectoryCheck
 
     @GET("api/scripts")
     suspend fun getScripts(): ApiResponse<List<ScriptFile>>
@@ -422,7 +423,7 @@ interface AutoPanelApiService {
     suspend fun logEntries(@Query("path") path: String, @Query("after") after: String?): DirectoryPage<LogFile>
 
     @POST("api/logs/entries/check")
-    suspend fun checkLogEntries(@Body versions: List<List<String?>>): DirectoryCheck
+    suspend fun checkLogEntries(@Body versions: JsonArray): DirectoryCheck
 
     @GET("api/logs/")
     suspend fun getLogFiles(): ApiResponse<List<LogFile>>

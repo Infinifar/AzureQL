@@ -35,18 +35,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -58,7 +51,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -81,7 +73,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -91,9 +82,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.autopanel.core.ui.components.BatchTopBar
 import com.autopanel.core.ui.components.WindowedLogViewer
 import com.autopanel.core.ui.i18n.localizedText
 import com.autopanel.core.ui.i18n.englishQuantity
@@ -633,84 +624,4 @@ private fun DefaultTopBar(
             }
         )
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun BatchTopBar(
-    selectedCount: Int,
-    totalCount: Int,
-    hasMore: Boolean,
-    onBack: () -> Unit,
-    onSelectAll: () -> Unit,
-    onRun: () -> Unit,
-    onStop: () -> Unit,
-    onEnable: () -> Unit,
-    onDisable: () -> Unit,
-    onPin: () -> Unit,
-    onUnpin: () -> Unit,
-    onDelete: () -> Unit
-) {
-    var showMore by remember { mutableStateOf(false) }
-
-    @Composable
-    fun Action(
-        label: String,
-        icon: ImageVector,
-        enabled: Boolean = selectedCount > 0,
-        destructive: Boolean = false,
-        onClick: () -> Unit
-    ) {
-        DropdownMenuItem(
-            text = { Text(label) },
-            leadingIcon = { Icon(icon, contentDescription = null) },
-            enabled = enabled,
-            colors = if (destructive) MenuDefaults.itemColors(
-                textColor = MaterialTheme.colorScheme.error,
-                leadingIconColor = MaterialTheme.colorScheme.error
-            ) else MenuDefaults.itemColors(),
-            onClick = {
-                showMore = false
-                onClick()
-            }
-        )
-    }
-
-    TopAppBar(
-        title = {
-            Text(
-                if (hasMore) localizedText("已选 $selectedCount / 已加载 $totalCount", "$selectedCount selected · $totalCount loaded")
-                else localizedText("已选 $selectedCount / $totalCount", "$selectedCount / $totalCount selected"),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        },
-        navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.Default.Close, localizedText("退出批量", "Exit batch mode")) }
-        },
-        actions = {
-            Box {
-                IconButton(onClick = { showMore = true }) {
-                    Icon(Icons.Default.MoreVert, localizedText("更多", "More"))
-                }
-                DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
-                    val selectLabel = when {
-                        selectedCount > 0 && selectedCount == totalCount -> localizedText("清空选择", "Clear selection")
-                        hasMore -> localizedText("全选已加载", "Select all loaded")
-                        else -> localizedText("全选", "Select all")
-                    }
-                    Action(selectLabel, Icons.Default.SelectAll, enabled = totalCount > 0, onClick = onSelectAll)
-                    HorizontalDivider()
-                    Action(localizedText("执行", "Run"), Icons.Default.PlayArrow, onClick = onRun)
-                    Action(localizedText("停止", "Stop"), Icons.Default.Stop, onClick = onStop)
-                    Action(localizedText("启用", "Enable"), Icons.Default.CheckCircle, onClick = onEnable)
-                    Action(localizedText("禁用", "Disable"), Icons.Default.Block, onClick = onDisable)
-                    Action(localizedText("置顶", "Pin"), Icons.Default.PushPin, onClick = onPin)
-                    Action(localizedText("取消置顶", "Unpin"), Icons.Default.PushPin, onClick = onUnpin)
-                    HorizontalDivider()
-                    Action(localizedText("删除", "Delete"), Icons.Default.Delete, destructive = true, onClick = onDelete)
-                }
-            }
-        }
-    )
 }

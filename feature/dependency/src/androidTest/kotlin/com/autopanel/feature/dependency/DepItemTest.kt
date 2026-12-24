@@ -18,6 +18,37 @@ class DepItemTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun bothCheckActionsShareOneRowAndSendTheirOwnPackageType() {
+        val checks = mutableListOf<String?>()
+        composeRule.setContent {
+            MaterialTheme {
+                InstallationCheckRow("", null, statusUnknown = false, lookingForRefresh = false) { checks.add(it) }
+            }
+        }
+        val label = composeRule.onNodeWithText("复查安装状态").fetchSemanticsNode().boundsInRoot
+        val node = composeRule.onNodeWithText("Node.js")
+        val python = composeRule.onNodeWithText("Python")
+        val nodeBounds = node.fetchSemanticsNode().boundsInRoot
+        val pythonBounds = python.fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue(label.left > 0f)
+        assertEquals(nodeBounds.center.y, pythonBounds.center.y, 1f)
+        node.performClick()
+        python.performClick()
+        assertEquals(listOf("nodejs", "python3"), checks)
+    }
+
+    @Test
+    fun checkingStatusHidesActionsUntilTheJobEnds() {
+        composeRule.setContent {
+            MaterialTheme {
+                InstallationCheckRow("", "python3", statusUnknown = false, lookingForRefresh = false) {}
+            }
+        }
+        composeRule.onNodeWithText("正在复查 Python 安装状态").assertIsDisplayed()
+        composeRule.onNodeWithText("Node.js").assertDoesNotExist()
+    }
+
+    @Test
     fun queuedDependencyShowsNeutralTerminalAwareLabelAndBlocksRepeatAction() {
         var reinstalls = 0
         setItem(

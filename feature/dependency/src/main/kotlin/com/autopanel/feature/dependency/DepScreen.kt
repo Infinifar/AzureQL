@@ -5,6 +5,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,6 +41,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -267,32 +269,15 @@ fun DepScreen(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (!state.isBatchMode && (state.typeFilter != "linux" || state.checkingType != null)) {
+                if (!state.isBatchMode && (state.typeFilter != DependencyType.LINUX || state.checkingType != null)) {
                     item(key = "installation-check") {
-                        Column {
-                            val checking = state.checkingType
-                            if (checking != null) {
-                                val label = if (checking == "nodejs") "Node.js" else "Python"
-                                Text(localizedText("正在复查 $label 安装状态", "Checking $label installations"))
-                                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
-                            } else if (state.refreshStatusUnknown) {
-                                TextButton(onClick = { viewModel.checkInstalled() }) {
-                                    Text(localizedText("无法确认复查状态，重试查询", "Check status unavailable. Retry query"))
-                                }
-                            } else {
-                                Text(localizedText("复查安装状态", "Check installed packages"), style = MaterialTheme.typography.labelLarge)
-                                Row {
-                                    for ((type, label) in listOf("nodejs" to "Node.js", "python3" to "Python")) {
-                                        if (state.typeFilter.isEmpty() || type == state.typeFilter) {
-                                            TextButton(
-                                                enabled = !state.lookingForRefresh,
-                                                onClick = { viewModel.checkInstalled(type) }
-                                            ) { Text(label) }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        InstallationCheckRow(
+                            typeFilter = state.typeFilter,
+                            checkingType = state.checkingType,
+                            statusUnknown = state.refreshStatusUnknown,
+                            lookingForRefresh = state.lookingForRefresh,
+                            onCheck = viewModel::checkInstalled
+                        )
                     }
                 }
                 items(state.deps, key = { it.id ?: it.hashCode().toString() }) { dep ->
@@ -313,6 +298,50 @@ fun DepScreen(
                         CircularProgressIndicator()
                     } else {
                         Text(localizedText("暂无依赖", "No dependencies"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun InstallationCheckRow(
+    typeFilter: String,
+    checkingType: String?,
+    statusUnknown: Boolean,
+    lookingForRefresh: Boolean,
+    onCheck: (String?) -> Unit
+) {
+    // Match the text inset of the dependency cards. Keep both actions together at large font scales.
+    val inset = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp)
+    when {
+        checkingType != null -> Column(inset, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val label = if (checkingType == DependencyType.NODEJS) "Node.js" else "Python"
+            Text(localizedText("正在复查 $label 安装状态", "Checking $label installations"))
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        statusUnknown -> Row(inset) {
+            TextButton(onClick = { onCheck(null) }, enabled = !lookingForRefresh) {
+                Text(localizedText("无法确认复查状态，重试查询", "Status unavailable. Retry"))
+            }
+        }
+        else -> FlowRow(modifier = inset, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+                localizedText("复查安装状态", "Check installs"),
+                modifier = Modifier.align(Alignment.CenterVertically),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row {
+                if (typeFilter.isEmpty() || typeFilter == DependencyType.NODEJS) {
+                    TextButton(enabled = !lookingForRefresh, onClick = { onCheck(DependencyType.NODEJS) }) {
+                        Text("Node.js")
+                    }
+                }
+                if (typeFilter.isEmpty() || typeFilter == DependencyType.PYTHON) {
+                    TextButton(enabled = !lookingForRefresh, onClick = { onCheck(DependencyType.PYTHON) }) {
+                        Text("Python")
                     }
                 }
             }

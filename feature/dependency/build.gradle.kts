@@ -18,6 +18,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    packaging.resources.merges += "META-INF/LICENSE.md"
 }
 
 dependencies {

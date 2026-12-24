@@ -11,6 +11,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -63,19 +65,27 @@ class EnvViewModel @Inject constructor(
     private var pendingValue = ""
     private var pendingRemarks = ""
 
+    private var loadJob: Job? = null
+
     init { loadEnvs() }
 
     fun loadEnvs() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true, isLoading = true) }
-            envRepo.getEnvs(search = _uiState.value.searchQuery)
-                .onSuccess { list ->
-                    _uiState.update { it.copy(envs = list, isRefreshing = false, isLoading = false) }
-                }
-                .onFailure { e ->
-                    _uiState.update { it.copy(isRefreshing = false, isLoading = false) }
-                    _events.trySend(EnvEvent.Message(e.message ?: "加载失败"))
-                }
+            val result = envRepo.getEnvs(search = _uiState.value.searchQuery)
+            ensureActive()
+            _uiState.update { state ->
+                val envs = result.getOrNull() ?: state.envs
+                val selected = if (state.selectedIds.isEmpty()) emptySet()
+                    else state.selectedIds.intersect(envs.mapNotNull { it.id }.toSet())
+                state.copy(
+                    envs = envs, isRefreshing = false, isLoading = false,
+                    selectedIds = selected,
+                    showDeleteConfirm = state.showDeleteConfirm && selected == state.selectedIds
+                )
+            }
+            result.onFailure { _events.trySend(EnvEvent.Message(it.message ?: "加载失败")) }
         }
     }
 
@@ -88,23 +98,23 @@ class EnvViewModel @Inject constructor(
 
     fun toggleBatchMode() {
         _uiState.update {
-            if (it.isBatchMode) it.copy(isBatchMode = false, selectedIds = emptySet())
-            else it.copy(isBatchMode = true, selectedIds = emptySet())
+            it.copy(isBatchMode = !it.isBatchMode, selectedIds = emptySet(), showDeleteConfirm = false)
         }
     }
 
     fun toggleSelection(id: Int) {
-        _uiState.update {
-            val new = it.selectedIds.toMutableSet()
-            if (new.contains(id)) new.remove(id) else new.add(id)
-            it.copy(selectedIds = new)
+        _uiState.update { state ->
+            if (!state.isBatchMode || state.envs.none { it.id == id }) return@update state
+            val ids = state.selectedIds
+            state.copy(selectedIds = if (id in ids) ids - id else ids + id, showDeleteConfirm = false)
         }
     }
 
     fun selectAll() {
-        _uiState.update {
-            if (it.selectedIds.size == it.envs.size) it.copy(selectedIds = emptySet())
-            else it.copy(selectedIds = it.envs.mapNotNull { e -> e.id }.toSet())
+        _uiState.update { state ->
+            if (!state.isBatchMode) return@update state
+            val ids = state.envs.mapNotNullTo(mutableSetOf()) { it.id }
+            state.copy(selectedIds = if (state.selectedIds == ids) emptySet() else ids, showDeleteConfirm = false)
         }
     }
 
@@ -180,7 +190,9 @@ class EnvViewModel @Inject constructor(
     }
 
     fun confirmDeleteSelected() {
-        val ids = _uiState.value.selectedIds.toList()
+        val state = _uiState.value
+        if (!state.showDeleteConfirm) return
+        val ids = state.selectedIds.toList()
         _uiState.update { it.copy(showDeleteConfirm = false) }
         batchDelete(ids)
     }
