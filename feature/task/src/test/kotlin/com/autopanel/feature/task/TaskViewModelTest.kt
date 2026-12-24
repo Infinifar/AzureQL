@@ -46,6 +46,76 @@ class TaskViewModelTest {
     }
 
     @Test
+    fun `select all ignores missing ids and never implicitly selects the next page`() = runTest(dispatcher) {
+        val first = listOf(TaskInfo(id = 3), TaskInfo(id = 5), TaskInfo(name = "missing id"))
+        coEvery { repository.getTasks("", 1, 50, emptySet()) } returns Result.success(first to 51)
+        coEvery { repository.getTasks("", 2, 50, emptySet()) } returns Result.success(listOf(TaskInfo(id = 7)) to 51)
+        val vm = TaskViewModel(repository, context)
+        advanceUntilIdle()
+        vm.toggleBatchMode()
+        vm.toggleSelection(99)
+        assertTrue(vm.uiState.value.selectedIds.isEmpty())
+        vm.selectAll()
+        assertEquals(setOf(3, 5), vm.uiState.value.selectedIds)
+        vm.selectAll()
+        assertTrue(vm.uiState.value.selectedIds.isEmpty())
+        vm.selectAll()
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(setOf(3, 5), vm.uiState.value.selectedIds)
+        vm.selectAll()
+        assertEquals(setOf(3, 5, 7), vm.uiState.value.selectedIds)
+        vm.toggleBatchMode()
+        assertFalse(vm.uiState.value.isBatchMode)
+        assertTrue(vm.uiState.value.selectedIds.isEmpty())
+    }
+
+    @Test
+    fun `refresh never sends removed or newly arrived tasks to a batch action`() = runTest(dispatcher) {
+        coEvery { repository.getTasks(any(), any(), any(), any()) } returnsMany listOf(
+            Result.success(listOf(TaskInfo(id = 3), TaskInfo(id = 5)) to 2),
+            Result.success(listOf(TaskInfo(id = 5), TaskInfo(id = 7)) to 2)
+        )
+        coEvery { repository.pinTasks(any()) } returns Result.success(Unit)
+        val vm = TaskViewModel(repository, context)
+        advanceUntilIdle()
+        vm.toggleBatchMode()
+        vm.selectAll()
+        vm.refresh()
+        advanceUntilIdle()
+        assertEquals(setOf(5), vm.uiState.value.selectedIds)
+        vm.batchPinSelected()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { repository.pinTasks(listOf(5)) }
+        assertFalse(vm.uiState.value.isBatchMode)
+        assertTrue(vm.uiState.value.selectedIds.isEmpty())
+    }
+
+    @Test
+    fun `a delayed page cannot put old tasks into a newly filtered selection`() = runTest(dispatcher) {
+        coEvery { repository.getTasks("", 1, 50, emptySet()) } returns Result.success(listOf(TaskInfo(id = 1)) to 51)
+        coEvery { repository.getTasks("", 2, 50, emptySet()) } coAnswers {
+            kotlinx.coroutines.delay(500)
+            Result.success(listOf(TaskInfo(id = 2)) to 51)
+        }
+        coEvery { repository.getTasks("", 1, 50, setOf("daily")) } returns Result.success(listOf(TaskInfo(id = 9)) to 1)
+        val vm = TaskViewModel(repository, context)
+        advanceUntilIdle()
+        vm.toggleBatchMode()
+        vm.selectAll()
+        vm.loadMore()
+        runCurrent()
+        vm.toggleLabelFilter("daily")
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.isBatchMode)
+        assertFalse(vm.uiState.value.isLoadingMore)
+        assertEquals(listOf(9), vm.uiState.value.tasks.mapNotNull(TaskInfo::id))
+        vm.toggleBatchMode()
+        vm.selectAll()
+        assertEquals(setOf(9), vm.uiState.value.selectedIds)
+    }
+
+    @Test
     fun singleInstanceFollowsCursorAndStopsOnItsOwnTerminalChunk() = runTest(dispatcher) {
         val task = TaskInfo(id = 7, status = 0.0)
         val target = TaskLogQuery(instanceId = 12)

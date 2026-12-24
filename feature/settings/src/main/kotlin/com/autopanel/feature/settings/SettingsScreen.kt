@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.ManageAccounts
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Hub
@@ -138,6 +139,7 @@ fun SettingsScreen(
     onOpenAccounts: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenDependencies: () -> Unit,
+    onOpenScheduleDiagnostics: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenMcp: () -> Unit,
@@ -690,6 +692,12 @@ fun SettingsScreen(
                 description = settingsText("依赖列表、镜像、代理与缓存", "Packages, mirrors, proxies and caches"),
                 icon = Icons.Default.Extension,
                 onClick = onOpenDependencies
+            )
+            ServerManagementRow(
+                title = settingsText("调度诊断", "Schedule diagnostics"),
+                description = settingsText("查看内置调度和系统调度的触发异常", "Check panel and system scheduling anomalies"),
+                icon = Icons.Default.Schedule,
+                onClick = onOpenScheduleDiagnostics
             )
             ServerManagementRow(
                 title = settingsText("系统日志", "System logs"),

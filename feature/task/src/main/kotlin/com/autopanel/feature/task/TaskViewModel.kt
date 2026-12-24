@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,19 +63,20 @@ class TaskViewModel @Inject constructor(
     init { loadTasks() }
 
     fun loadTasks(page: Int = 1) {
-        if (page == 1) refreshJob?.cancel()
-        val job = viewModelScope.launch {
+        if (page == 1) refreshJob?.cancel() else if (refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch {
             val search = _uiState.value.searchQuery
             val labels = _uiState.value.selectedLabels
             _uiState.update {
-                if (page == 1) it.copy(isRefreshing = true, isLoading = true)
+                if (page == 1) it.copy(isRefreshing = true, isLoading = true, isLoadingMore = false)
                 else it.copy(isLoadingMore = true)
             }
-            if (page == 1) {
+            if (page == 1 && !_uiState.value.isBatchMode) {
                 taskRepo.getCachedTasks(search = search, page = page, size = PAGE_SIZE, labels = labels)
                     ?.let { (list, total) ->
+                        ensureActive()
                         _uiState.update {
-                            it.copy(
+                            if (it.isBatchMode) it else it.copy(
                                 tasks = list,
                                 availableLabels = mergeLabels(it.availableLabels, list),
                                 currentPage = page,
@@ -86,9 +88,13 @@ class TaskViewModel @Inject constructor(
             }
             taskRepo.getTasks(search = search, page = page, size = PAGE_SIZE, labels = labels)
                 .onSuccess { (list, total) ->
+                    ensureActive()
                     _uiState.update {
+                        val tasks = if (page == 1) list else it.tasks + list
                         it.copy(
-                            tasks = if (page == 1) list else it.tasks + list,
+                            tasks = tasks,
+                            selectedIds = if (it.selectedIds.isEmpty() || page != 1) it.selectedIds
+                                else it.selectedIds.intersect(tasks.mapNotNull(TaskInfo::id).toSet()),
                             availableLabels = mergeLabels(it.availableLabels, list),
                             currentPage = page,
                             hasMore = hasMoreTasks(page, list.size, total),
@@ -99,6 +105,7 @@ class TaskViewModel @Inject constructor(
                     }
                 }
                 .onFailure { e ->
+                    ensureActive()
                     _uiState.update {
                         it.copy(
                             isRefreshing = false,
@@ -109,12 +116,11 @@ class TaskViewModel @Inject constructor(
                     _events.trySend(TaskEvent.Message(e.message ?: "加载失败"))
                 }
         }
-        if (page == 1) refreshJob = job
     }
 
     fun loadMore() {
         val s = _uiState.value
-        if (!s.isLoadingMore && s.hasMore) loadTasks(s.currentPage + 1)
+        if (!s.isRefreshing && !s.isLoadingMore && s.hasMore) loadTasks(s.currentPage + 1)
     }
 
     fun refresh() = loadTasks(1)
@@ -314,14 +320,12 @@ class TaskViewModel @Inject constructor(
     }
 
     fun toggleBatchMode() {
-        _uiState.update {
-            if (it.isBatchMode) it.copy(isBatchMode = false, selectedIds = emptySet())
-            else it.copy(isBatchMode = true, selectedIds = emptySet())
-        }
+        _uiState.update { it.copy(isBatchMode = !it.isBatchMode, selectedIds = emptySet()) }
     }
 
     fun toggleSelection(id: Int) {
         _uiState.update {
+            if (!it.isBatchMode || it.tasks.none { task -> task.id == id }) return@update it
             val new = it.selectedIds.toMutableSet()
             if (new.contains(id)) new.remove(id) else new.add(id)
             it.copy(selectedIds = new)
@@ -330,8 +334,9 @@ class TaskViewModel @Inject constructor(
 
     fun selectAll() {
         _uiState.update {
-            if (it.selectedIds.size == it.tasks.size) it.copy(selectedIds = emptySet())
-            else it.copy(selectedIds = it.tasks.mapNotNull { t -> t.id }.toSet())
+            if (!it.isBatchMode) return@update it
+            val loaded = it.tasks.mapNotNullTo(linkedSetOf(), TaskInfo::id)
+            it.copy(selectedIds = if (it.selectedIds == loaded) emptySet() else loaded)
         }
     }
 

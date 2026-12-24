@@ -58,6 +58,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -80,6 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -103,6 +105,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun TaskScreen(
     onOpenScript: (String) -> Unit = {},
+    isPageVisible: Boolean = true,
     viewModel: TaskViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -124,9 +127,12 @@ fun TaskScreen(
     val currentEnglishUi by rememberUpdatedState(isEnglishUi())
     var showMenu by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf<com.autopanel.core.model.TaskInfo?>(null) }
-    var stopping by remember { mutableStateOf<List<Int>>(emptyList()) }
-    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    // A refresh may remove selected tasks. Never confirm an action against a changed selection.
+    var stopping by remember(state.selectedIds) { mutableStateOf<List<Int>>(emptyList()) }
+    var showBatchDeleteConfirm by remember(state.selectedIds) { mutableStateOf(false) }
     var showLabelManager by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = isPageVisible && state.isBatchMode, onBack = viewModel::toggleBatchMode)
 
     LaunchedEffect(viewModel.events) {
         viewModel.events.collect { event ->
@@ -247,7 +253,8 @@ fun TaskScreen(
             when {
                 state.isBatchMode -> BatchTopBar(
                     selectedCount = state.selectedIds.size,
-                    totalCount = state.tasks.size,
+                    totalCount = remember(state.tasks) { state.tasks.count { it.id != null } },
+                    hasMore = state.hasMore,
                     onBack = viewModel::toggleBatchMode,
                     onSelectAll = viewModel::selectAll,
                     onRun = viewModel::batchRunSelected,
@@ -352,7 +359,6 @@ fun TaskScreen(
                             onHistory = { history = task },
                             onTogglePin = { viewModel.togglePin(task) },
                             onClickTitle = { viewModel.showLog(task) },
-                            onLongPressTitle = { },
                             onLongPress = { viewModel.showEditDialog(task) }
                         )
                     }
@@ -634,6 +640,7 @@ private fun DefaultTopBar(
 private fun BatchTopBar(
     selectedCount: Int,
     totalCount: Int,
+    hasMore: Boolean,
     onBack: () -> Unit,
     onSelectAll: () -> Unit,
     onRun: () -> Unit,
@@ -645,10 +652,35 @@ private fun BatchTopBar(
     onDelete: () -> Unit
 ) {
     var showMore by remember { mutableStateOf(false) }
+
+    @Composable
+    fun Action(
+        label: String,
+        icon: ImageVector,
+        enabled: Boolean = selectedCount > 0,
+        destructive: Boolean = false,
+        onClick: () -> Unit
+    ) {
+        DropdownMenuItem(
+            text = { Text(label) },
+            leadingIcon = { Icon(icon, contentDescription = null) },
+            enabled = enabled,
+            colors = if (destructive) MenuDefaults.itemColors(
+                textColor = MaterialTheme.colorScheme.error,
+                leadingIconColor = MaterialTheme.colorScheme.error
+            ) else MenuDefaults.itemColors(),
+            onClick = {
+                showMore = false
+                onClick()
+            }
+        )
+    }
+
     TopAppBar(
         title = {
             Text(
-                localizedText("已选 $selectedCount / $totalCount", "$selectedCount / $totalCount selected"),
+                if (hasMore) localizedText("已选 $selectedCount / 已加载 $totalCount", "$selectedCount selected · $totalCount loaded")
+                else localizedText("已选 $selectedCount / $totalCount", "$selectedCount / $totalCount selected"),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -657,45 +689,26 @@ private fun BatchTopBar(
             IconButton(onClick = onBack) { Icon(Icons.Default.Close, localizedText("退出批量", "Exit batch mode")) }
         },
         actions = {
-            IconButton(onClick = onSelectAll) { Icon(Icons.Default.SelectAll, localizedText("全选", "Select all")) }
-            IconButton(onClick = onRun, enabled = selectedCount > 0) {
-                Icon(Icons.Default.PlayArrow, localizedText("执行", "Run"))
-            }
-            IconButton(onClick = onStop, enabled = selectedCount > 0) {
-                Icon(Icons.Default.Stop, localizedText("停止", "Stop"))
-            }
-            IconButton(onClick = onDelete, enabled = selectedCount > 0) {
-                Icon(Icons.Default.Delete, localizedText("删除", "Delete"), tint = MaterialTheme.colorScheme.error)
-            }
             Box {
                 IconButton(onClick = { showMore = true }) {
                     Icon(Icons.Default.MoreVert, localizedText("更多", "More"))
                 }
                 DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
-                    DropdownMenuItem(
-                        text = { Text(localizedText("启用", "Enable")) },
-                        onClick = { showMore = false; onEnable() },
-                        enabled = selectedCount > 0,
-                        leadingIcon = { Icon(Icons.Default.CheckCircle, null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(localizedText("禁用", "Disable")) },
-                        onClick = { showMore = false; onDisable() },
-                        enabled = selectedCount > 0,
-                        leadingIcon = { Icon(Icons.Default.Block, null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(localizedText("置顶", "Pin")) },
-                        onClick = { showMore = false; onPin() },
-                        enabled = selectedCount > 0,
-                        leadingIcon = { Icon(Icons.Default.PushPin, null) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(localizedText("取消置顶", "Unpin")) },
-                        onClick = { showMore = false; onUnpin() },
-                        enabled = selectedCount > 0,
-                        leadingIcon = { Icon(Icons.Default.PushPin, null) }
-                    )
+                    val selectLabel = when {
+                        selectedCount > 0 && selectedCount == totalCount -> localizedText("清空选择", "Clear selection")
+                        hasMore -> localizedText("全选已加载", "Select all loaded")
+                        else -> localizedText("全选", "Select all")
+                    }
+                    Action(selectLabel, Icons.Default.SelectAll, enabled = totalCount > 0, onClick = onSelectAll)
+                    HorizontalDivider()
+                    Action(localizedText("执行", "Run"), Icons.Default.PlayArrow, onClick = onRun)
+                    Action(localizedText("停止", "Stop"), Icons.Default.Stop, onClick = onStop)
+                    Action(localizedText("启用", "Enable"), Icons.Default.CheckCircle, onClick = onEnable)
+                    Action(localizedText("禁用", "Disable"), Icons.Default.Block, onClick = onDisable)
+                    Action(localizedText("置顶", "Pin"), Icons.Default.PushPin, onClick = onPin)
+                    Action(localizedText("取消置顶", "Unpin"), Icons.Default.PushPin, onClick = onUnpin)
+                    HorizontalDivider()
+                    Action(localizedText("删除", "Delete"), Icons.Default.Delete, destructive = true, onClick = onDelete)
                 }
             }
         }

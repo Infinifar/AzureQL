@@ -2,11 +2,15 @@ package com.autopanel.core.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonContentPolymorphicSerializer
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonObject
 
 /** GET /api/dashboard/overview */
 @Serializable
 data class DashboardOverview(
     val serverNow: Long? = null,
+    val expiresAt: Long? = null,
     val todayStopped: Int? = null,
     val triggers: TriggerMetrics? = null,
     val total: Int? = null,
@@ -113,7 +117,34 @@ data class ScheduleAnomaly(
     val name: String? = null,
     val time: Long? = null,
     val rule: String? = null,
-    val reason: String? = null
+    val reason: String? = null,
+    val observed: Long? = null
+)
+
+// Live queries can return a status instead of a page. Never turn an incomplete page into zero rows.
+@Serializable(with = ScheduleResponseSerializer::class)
+sealed interface ScheduleResponse
+
+object ScheduleResponseSerializer : JsonContentPolymorphicSerializer<ScheduleResponse>(ScheduleResponse::class) {
+    override fun selectDeserializer(element: JsonElement) =
+        if ("status" in element.jsonObject) ScheduleStatus.serializer() else AnomalyPage.serializer()
+}
+
+@Serializable
+data class ScheduleStatus(val status: String) : ScheduleResponse
+
+@Serializable
+data class ScheduleAudit(
+    val expected: Int,
+    val observed: Int,
+    val partial: Boolean = false,
+    val pending: Boolean = false
+)
+
+@Serializable
+data class ScheduleSummary(
+    val audit: ScheduleAudit? = null,
+    val systemAudit: ScheduleAudit? = null
 )
 
 @Serializable
@@ -123,5 +154,7 @@ data class AnomalyPage(
     val pageSize: Int,
     val total: Int,
     val revision: String,
-    val changed: Boolean = false
-)
+    val changed: Boolean = false,
+    val summary: ScheduleSummary? = null,
+    val zone: String? = null
+) : ScheduleResponse

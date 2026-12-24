@@ -20,22 +20,24 @@
 
 ## 应用展示
 
+截图使用青龙 2.25.0 演示数据，启用了天蓝色主题和 Material 3 Expressive。点击图片可查看原图。
+
 <table>
   <tr>
-    <td align="center"><strong>首页仪表盘</strong><br><img src="docs/images/azureql-home.jpg" width="240" alt="首页仪表盘" /></td>
-    <td align="center"><strong>定时任务</strong><br><img src="docs/images/azureql-tasks.jpg" width="240" alt="定时任务" /></td>
-    <td align="center"><strong>脚本管理</strong><br><img src="docs/images/azureql-scripts.jpg" width="240" alt="脚本管理" /></td>
+    <td align="center"><strong>首页仪表盘</strong><br><a href="docs/images/azureql-home.png"><img src="docs/images/azureql-home.png" width="240" alt="任务总览、任务趋势和系统状态" /></a></td>
+    <td align="center"><strong>定时任务</strong><br><a href="docs/images/azureql-tasks.png"><img src="docs/images/azureql-tasks.png" width="240" alt="定时任务列表和标签筛选栏" /></a></td>
+    <td align="center"><strong>脚本管理</strong><br><a href="docs/images/azureql-scripts.png"><img src="docs/images/azureql-scripts.png" width="240" alt="展开的脚本目录和文件列表" /></a></td>
   </tr>
 </table>
 
 <details>
-<summary>更多截图</summary>
+<summary>更多截图（环境变量、订阅管理和设置）</summary>
 
 <table>
   <tr>
-    <td align="center"><strong>环境变量</strong><br><img src="docs/images/azureql-environments.jpg" width="240" alt="环境变量" /></td>
-    <td align="center"><strong>订阅管理</strong><br><img src="docs/images/azureql-subscribe.jpg" width="240" alt="订阅管理" /></td>
-    <td align="center"><strong>设置</strong><br><img src="docs/images/azureql-settings.jpg" width="240" alt="设置" /></td>
+    <td align="center"><strong>环境变量</strong><br><a href="docs/images/azureql-environments.png"><img src="docs/images/azureql-environments.png" width="240" alt="环境变量的置顶和启用状态" /></a></td>
+    <td align="center"><strong>订阅管理</strong><br><a href="docs/images/azureql-subscribe.png"><img src="docs/images/azureql-subscribe.png" width="240" alt="订阅列表和定时规则" /></a></td>
+    <td align="center"><strong>设置</strong><br><a href="docs/images/azureql-settings.png"><img src="docs/images/azureql-settings.png" width="240" alt="客户端主题设置和服务器管理中的调度诊断入口" /></a></td>
   </tr>
 </table>
 
@@ -57,11 +59,13 @@
 
 ## 开始使用
 
-**系统要求：Android 12（API 31）及以上。** [AzureQL 2.5.0](docs/RELEASE_NOTES_2.5.0.md) 面向 [青龙 2.25.0](https://github.com/whyour/qinglong/releases/tag/v2.25.0)。请先升级面板，旧版缺少部分调度与目录接口。
+**系统要求：Android 12（API 31）及以上。** [AzureQL 2.5.1](docs/RELEASE_NOTES_2.5.1.md) 面向 [青龙 2.25.0](https://github.com/whyour/qinglong/releases/tag/v2.25.0)。请先升级面板，旧版缺少部分调度与目录接口。
 
 1. 从 [GitHub Releases](https://github.com/Infinifar/AzureQL/releases) 下载并安装 APK。
 2. 输入面板地址与登录信息；如需 mTLS，先导入 `.p12` / `.pfx` 客户端证书，可选配置私有 CA。
 3. 按提示完成两步验证（如已启用）。登录后即可管理面板，多账户、通知与备份可在 **设置** 中配置。
+
+在 **任务管理 → ⋮ → 批量操作** 中，点按任务卡片即可多选。全选只包含已加载的任务，加载下一页后需再次全选才能包含新增任务。调度异常可在 **设置 → 服务器管理 → 调度诊断** 中查看。
 
 使用 Client ID 登录时，请按需给对应资源授予只读或完整权限。只读账户可以查阅授权范围内的数据，执行任务和发起依赖复查需要相应写权限。如果手动运行后显示“未确认”，请先核对触发记录，避免重复执行。
 

@@ -9,6 +9,10 @@ import com.autopanel.core.model.DashboardTopCountItem
 import com.autopanel.core.model.DashboardTopTimeItem
 import com.autopanel.core.model.DashboardTaskResultItem
 
+enum class DashboardIssue { EXPIRED, UNAVAILABLE, ACCESS_DENIED, UNSUPPORTED, READ_FAILED }
+
+class DashboardException(val issue: DashboardIssue) : Exception(issue.name)
+
 interface DashboardRepository {
     suspend fun concurrency(): Int?
     suspend fun anomalies(source: String, kind: String, at: Long, page: Int, revision: String?): Result<AnomalyPage>

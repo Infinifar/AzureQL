@@ -59,6 +59,8 @@ import com.autopanel.feature.settings.AccountManagementRoute
 import com.autopanel.feature.settings.AccountManagementScreen
 import com.autopanel.feature.settings.NotificationSettingsRoute
 import com.autopanel.feature.settings.NotificationSettingsScreen
+import com.autopanel.feature.settings.ScheduleDiagnosticsRoute
+import com.autopanel.feature.settings.ScheduleDiagnosticsScreen
 import com.autopanel.feature.task.TaskScreen
 import kotlinx.coroutines.flow.distinctUntilChanged
 
@@ -143,6 +145,7 @@ fun AutoPanelNavScaffold(onLogout: () -> Unit) {
                     when (page) {
                         0 -> HomeScreen()
                         1 -> TaskScreen(
+                            isPageVisible = mainPagerState.settledPage == page,
                             onOpenScript = { path ->
                                 openScriptPath = path
                                 scriptOpenRequestId.longValue += 1L
@@ -159,6 +162,7 @@ fun AutoPanelNavScaffold(onLogout: () -> Unit) {
                             onOpenAccounts = { navController.navigate(AccountManagementRoute) },
                             onOpenBackup = { navController.navigate(BackupRoute) },
                             onOpenDependencies = { navController.navigate(DepRoute) },
+                            onOpenScheduleDiagnostics = { navController.navigate(ScheduleDiagnosticsRoute) },
                             onOpenLogs = { navController.navigate(SystemLogRoute) },
                             onOpenNotifications = { navController.navigate(NotificationSettingsRoute) },
                             onOpenMcp = { navController.navigate(McpRoute) },
@@ -202,6 +206,9 @@ fun AutoPanelNavScaffold(onLogout: () -> Unit) {
             }
             composable<DepSettingsRoute> {
                 DependencySettingsScreen(onBack = { navController.popBackStack() })
+            }
+            composable<ScheduleDiagnosticsRoute> {
+                ScheduleDiagnosticsScreen(onBack = { navController.popBackStack() })
             }
             composable<SystemLogRoute> {
                 SystemLogScreen(onBack = { navController.popBackStack() })

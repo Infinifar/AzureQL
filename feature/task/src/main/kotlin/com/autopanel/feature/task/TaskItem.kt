@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Pause
@@ -26,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,7 +71,6 @@ fun TaskItem(
     onHistory: () -> Unit,
     onTogglePin: () -> Unit,
     onClickTitle: () -> Unit,
-    onLongPressTitle: () -> Unit,
     onLongPress: () -> Unit
 ) {
     val locale = Locale.forLanguageTag(LocalConfiguration.current.locales[0].toLanguageTag())
@@ -83,23 +84,28 @@ fun TaskItem(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        colors = CardDefaults.cardColors(
+            containerColor = if (isBatchMode && isSelected) MaterialTheme.colorScheme.secondaryContainer
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(
-                    if (isBatchMode)
-                        Modifier.combinedClickable(onClick = onToggleSelection, onLongClick = {})
-                    else
-                        Modifier
+                    if (isBatchMode) Modifier.toggleable(
+                        value = isSelected,
+                        enabled = task.id != null,
+                        role = Role.Checkbox,
+                        onValueChange = { onToggleSelection() }
+                    ) else Modifier
                 )
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (isBatchMode) {
-                Checkbox(checked = isSelected, onCheckedChange = { onToggleSelection() })
-                Spacer(Modifier.width(4.dp))
+                Checkbox(checked = isSelected, onCheckedChange = null, enabled = task.id != null)
+                Spacer(Modifier.width(12.dp))
             }
 
             Column(

@@ -72,8 +72,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -131,10 +129,6 @@ private val EmptySystem = DashboardSystem(
 @Composable
 fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    var diagnostics by remember { mutableStateOf(false) }
-    if (diagnostics) {
-        state.overview?.let { ScheduleDiagnostics(it, viewModel) { diagnostics = false } }
-    }
     val snackbarHostState = remember { SnackbarHostState() }
     val englishUi = isEnglishUi()
 
@@ -173,11 +167,6 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
-                    actions = {
-                        TextButton(onClick = { diagnostics = true }, enabled = state.overview?.serverNow != null) {
-                            Text(localizedText("调度诊断", "Schedules"))
-                        }
-                    },
                     title = {
                         Text(
                             text = formatHomeTitle(state.serverAlias),
@@ -210,8 +199,8 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
                             }
                         )
                     }
-                    item { SystemCard(state.system ?: EmptySystem, onLongPress = viewModel::requestRestart) }
                     item { TrendCard(state.trend) }
+                    item { SystemCard(state.system ?: EmptySystem, onLongPress = viewModel::requestRestart) }
                 }
             }
         }
@@ -253,7 +242,7 @@ private fun TrendCard(
         )
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            CardHeader(localizedText("近 7 日任务完成趋势", "7-day task trend"), Icons.AutoMirrored.Filled.TrendingUp)
+            CardHeader(localizedText("任务趋势", "Task trends"), Icons.AutoMirrored.Filled.TrendingUp)
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 TrendLegend(localizedText("成功", "Success"), SuccessColor)
                 TrendLegend(localizedText("失败", "Failed"), ErrorColor)
@@ -384,9 +373,6 @@ private fun OverviewCard(
                 )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            overview.todayStopped?.let { count ->
-                Text(localizedText("今日停止 $count 次", "Stopped today · $count"), style = MaterialTheme.typography.bodySmall)
-            }
             OverviewSuccessRate(
                 icon = Icons.AutoMirrored.Filled.TrendingUp,
                 value = overview.successRate?.let { "$it%" } ?: "--",
@@ -860,17 +846,6 @@ private fun SystemCard(system: DashboardSystem?, onLongPress: () -> Unit) {
                 StatTile(Icons.Default.Memory, system.memUsagePercent?.let { "$it%" } ?: "--", localizedText("内存", "Memory"), Modifier.weight(1f))
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            val host = system.hostCpus
-            val memory = system.memTotal
-            if (host != null && memory != null && system.hostMemory != null) {
-                val available = memory / 1048576
-                val total = (system.hostMemory ?: 0L) / 1048576
-                Text(
-                    localizedText("容器内存 $available MiB · 宿主机 $host 核 / $total MiB",
-                        "Container $available MiB · Host $host cores / $total MiB"),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
             InlineStat(
                 icon = Icons.Default.Schedule,
                 label = localizedText("运行时长", "Uptime"),

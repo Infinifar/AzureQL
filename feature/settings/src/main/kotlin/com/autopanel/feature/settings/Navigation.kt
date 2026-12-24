@@ -10,3 +10,6 @@ data object AccountManagementRoute
 
 @Serializable
 data object NotificationSettingsRoute
+
+@Serializable
+data object ScheduleDiagnosticsRoute

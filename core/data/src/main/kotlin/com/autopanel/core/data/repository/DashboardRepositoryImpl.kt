@@ -3,6 +3,8 @@ package com.autopanel.core.data.repository
 import com.autopanel.core.model.AnomalyPage
 import com.autopanel.core.data.remote.AutoPanelApiService
 import com.autopanel.core.data.cache.ResponseCache
+import com.autopanel.core.domain.DashboardException
+import com.autopanel.core.domain.DashboardIssue
 import com.autopanel.core.domain.DashboardRepository
 import com.autopanel.core.model.DashboardOverview
 import com.autopanel.core.model.DashboardRuntime
@@ -11,8 +13,10 @@ import com.autopanel.core.model.DashboardTrendItem
 import com.autopanel.core.model.DashboardTopCountItem
 import com.autopanel.core.model.DashboardTopTimeItem
 import com.autopanel.core.model.DashboardTaskResultItem
+import com.autopanel.core.model.ScheduleStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.builtins.ListSerializer
+import retrofit2.HttpException
 import javax.inject.Inject
 import javax.inject.Provider
 import javax.inject.Singleton
@@ -38,14 +42,38 @@ class DashboardRepositoryImpl @Inject constructor(
         source: String, kind: String, at: Long, page: Int, revision: String?
     ): Result<AnomalyPage> = try {
         val response = api.scheduleAnomalies(source, kind, at, page, revision)
-        val data = response.data
-        if (response.code == 200 && data != null) Result.success(data)
-        else Result.failure(Exception(response.message ?: "加载失败"))
+        if (response.code != 200) throw dashboardFailure(response.code)
+        when (val data = response.data) {
+            is AnomalyPage -> {
+                require(data.page > 0 && data.pageSize > 0 && data.total >= data.rows.size)
+                Result.success(data)
+            }
+            is ScheduleStatus -> {
+                val issue = when (data.status) {
+                    "expired" -> DashboardIssue.EXPIRED
+                    "unavailable" -> DashboardIssue.UNAVAILABLE
+                    else -> DashboardIssue.READ_FAILED
+                }
+                Result.failure(DashboardException(issue))
+            }
+            null -> Result.failure(DashboardException(DashboardIssue.READ_FAILED))
+        }
     } catch (e: CancellationException) {
         throw e
+    } catch (e: HttpException) {
+        Result.failure(dashboardFailure(e.code(), e))
     } catch (e: Exception) {
         Result.failure(e)
     }
+
+    private fun dashboardFailure(code: Int, fallback: Exception = DashboardException(DashboardIssue.READ_FAILED)) =
+        when (code) {
+            400 -> DashboardException(DashboardIssue.EXPIRED)
+            401, 403 -> DashboardException(DashboardIssue.ACCESS_DENIED)
+            404 -> DashboardException(DashboardIssue.UNSUPPORTED)
+            409 -> DashboardException(DashboardIssue.UNAVAILABLE)
+            else -> fallback
+        }
 
     override suspend fun getCachedOverview(): DashboardOverview? =
         responseCache.read(ResponseCache.DASHBOARD_OVERVIEW, DashboardOverview.serializer())
@@ -85,7 +113,9 @@ class DashboardRepositoryImpl @Inject constructor(
                     value
                 )
                 Result.success(value)
-            } else Result.failure(Exception(res.message ?: "获取总览失败"))
+            } else Result.failure(dashboardFailure(res.code, Exception(res.message ?: "获取总览失败")))
+        } catch (e: HttpException) {
+            Result.failure(dashboardFailure(e.code(), e))
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Result.failure(e)

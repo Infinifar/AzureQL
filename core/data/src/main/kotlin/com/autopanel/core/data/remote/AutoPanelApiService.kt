@@ -121,14 +121,14 @@ interface AutoPanelApiService {
     suspend fun activateImportedData(): ApiResponse<Unit>
 
     // ── Dashboard ──
-    @GET("api/dashboard/schedule-anomalies")
+    @GET("api/dashboard/schedule-anomalies?live=true")
     suspend fun scheduleAnomalies(
         @Query("source") source: String,
         @Query("kind") kind: String,
         @Query("at") at: Long,
         @Query("page") page: Int,
         @Query("revision") revision: String?
-    ): ApiResponse<AnomalyPage>
+    ): ApiResponse<ScheduleResponse>
 
     @GET("api/dashboard/overview")
     suspend fun getDashboardOverview(): ApiResponse<DashboardOverview>
