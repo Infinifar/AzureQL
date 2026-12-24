@@ -59,6 +59,42 @@ class DepViewModel @Inject constructor(
 
     fun refresh() = loadDeps(forceRefresh = true)
 
+    private var checkJob: Job? = null
+
+    /** Opening the page only resumes a job. A new scan always needs an explicit click. */
+    fun checkInstalled(type: String? = null) {
+        if (checkJob?.isActive == true) return
+        checkJob = viewModelScope.launch {
+            try {
+                _uiState.update { it.copy(checkingType = type, lookingForRefresh = type == null, refreshStatusUnknown = false) }
+                val initial = if (type == null) depRepo.refreshStatus() else depRepo.startRefresh(type)
+                var job = initial.getOrElse {
+                    _uiState.update { state -> state.copy(refreshStatusUnknown = true) }
+                    if (type != null) _events.trySend(DepEvent.Message("复查失败"))
+                    return@launch
+                } ?: return@launch
+                if (type != null && job.type != type) _events.trySend(DepEvent.Message("已有其他复查任务运行中"))
+                while (job.running) {
+                    val active = job
+                    _uiState.update { it.copy(checkingType = active.type) }
+                    delay(1500)
+                    job = depRepo.refreshStatus(active.id).onFailure {
+                        _uiState.update { state -> state.copy(refreshStatusUnknown = true) }
+                    }.getOrNull() ?: break
+                }
+                loadJob?.join()
+                refresh()
+                _events.trySend(DepEvent.Message(when (job.state) {
+                    "completed" -> "安装状态复查完成"
+                    "failed" -> "复查失败"
+                    else -> "无法确认复查结果，请刷新列表"
+                }))
+            } finally {
+                _uiState.update { it.copy(checkingType = null, lookingForRefresh = false) }
+            }
+        }
+    }
+
     fun onSearch(query: String) {
         _uiState.update { state -> state.copy(searchQuery = query).withFilteredDependencies() }
     }

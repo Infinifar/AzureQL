@@ -1,5 +1,6 @@
 package com.autopanel.core.data.repository
 
+import com.autopanel.core.model.DirectoryPage
 import com.autopanel.core.data.remote.AutoPanelApiService
 import com.autopanel.core.domain.LogRepository
 import com.autopanel.core.model.LogFile
@@ -27,6 +28,18 @@ class LogRepositoryImpl @Inject constructor(
 
     private val api: AutoPanelApiService
         get() = apiProvider.get()
+
+    override suspend fun logPage(
+        path: String,
+        after: String?,
+        cached: DirectoryPage<LogFile>?
+    ) = directoryPage(
+        cached = cached,
+        after = after,
+        key = { it.key },
+        validate = { api.checkLogEntries(it) },
+        fetch = { api.logEntries(path, it) }
+    )
 
     override suspend fun getLogFiles(): Result<List<LogFile>> {
         return try {

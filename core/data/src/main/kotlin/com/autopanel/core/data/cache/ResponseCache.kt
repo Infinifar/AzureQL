@@ -59,10 +59,12 @@ class ResponseCache @Inject internal constructor(
     internal suspend fun <T> write(
         cacheKey: String,
         serializer: SerializationStrategy<T>,
-        value: T
+        value: T,
+        expectedScope: String? = null
     ) {
         try {
             val scope = currentScope() ?: return
+            if (expectedScope != null && expectedScope != scope) return
             val plainText = withContext(Dispatchers.Default) {
                 json.encodeToString(serializer, value)
             }
@@ -106,7 +108,7 @@ class ResponseCache @Inject internal constructor(
     suspend fun deleteForAccount(account: StoredAccount): Int =
         dao.deleteScope(account.dataScopeId())
 
-    private suspend fun currentScope(): String? {
+    internal suspend fun currentScope(): String? {
         val session = sessionManager.getSession()
         val host = session.host?.trim()?.trimEnd('/')?.lowercase()?.takeIf(String::isNotEmpty)
             ?: return null

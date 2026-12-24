@@ -1,5 +1,6 @@
 package com.autopanel.feature.script
 
+import kotlinx.coroutines.ensureActive
 import android.app.Activity
 import android.content.Context
 import android.net.Uri
@@ -76,37 +77,65 @@ class ScriptViewModel @Inject constructor(
     private var pendingOpenScript: Pair<Long, String>? = null
     private var preparingExternalEditor = false
 
+    private val directoryJobs = mutableMapOf<String, Job>()
+
     init { loadScripts() }
 
     // ── 列表加载 ──
 
     fun loadScripts() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isRefreshing = true, isLoading = true) }
-            scriptRepo.getCachedScripts()?.let { cached ->
-                _uiState.update {
-                    it.copy(scripts = cached, isLoading = false)
-                }
+        directoryJobs.values.forEach { it.cancel() }
+        directoryJobs.clear()
+        _uiState.update { it.copy(loadingPaths = emptySet(), failedPaths = emptySet()) }
+        loadDirectory("", refresh = true)
+    }
+
+    fun loadDirectory(path: String, append: Boolean = false, refresh: Boolean = false) {
+        if (directoryJobs[path]?.isActive == true || (path.isNotEmpty() && _uiState.value.isRefreshing)) return
+        val prior = _uiState.value.directories[path]
+        if (append && prior?.next == null) return
+        val root = path.isEmpty()
+        directoryJobs[path] = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    loadingPaths = it.loadingPaths + path,
+                    failedPaths = it.failedPaths - path,
+                    isLoading = it.isLoading || (root && it.scripts.isEmpty()),
+                    isRefreshing = it.isRefreshing || (root && refresh)
+                )
             }
-            scriptRepo.getScripts()
-                .onSuccess { list ->
-                    scriptsLoadedFromServer = true
-                    _uiState.update {
-                        it.copy(
-                            scripts = list,
-                            isRefreshing = false,
-                            isLoading = false
-                        )
-                    }
-                    openPendingScriptIfAvailable()
-                    restoreExternalEditorSessionIfNeeded()
+            val cached = when {
+                prior != null -> prior
+                root -> scriptRepo.cachedRoot()?.also { page ->
+                    _uiState.update { it.copy(scripts = page.data, isLoading = false) }
                 }
-                .onFailure { e ->
-                    _uiState.update {
-                        it.copy(isRefreshing = false, isLoading = false)
-                    }
-                    _events.trySend(ScriptEvent.Message(e.message ?: "加载失败"))
+                else -> null
+            }
+            val result = scriptRepo.scriptPage(path, if (append) prior?.next else null, cached)
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            _uiState.update { state ->
+                val page = result.getOrNull()
+                val reset = refresh || (prior != null && prior.versions != page?.versions)
+                val dirs = when {
+                    !reset -> state.directories
+                    root -> emptyMap()
+                    else -> state.directories.filterKeys { !it.startsWith("$path/") }
                 }
+                state.copy(
+                    scripts = if (root && page != null) page.data else state.scripts,
+                    directories = if (page != null) dirs + (path to page) else state.directories,
+                    failedPaths = if (page == null) state.failedPaths + path else state.failedPaths,
+                    loadingPaths = state.loadingPaths - path,
+                    isLoading = !root && state.isLoading,
+                    isRefreshing = !root && state.isRefreshing
+                )
+            }
+            result.onFailure { _events.trySend(ScriptEvent.Message(it.message ?: "加载失败")) }
+            if (root && result.isSuccess) {
+                scriptsLoadedFromServer = true
+                openPendingScriptIfAvailable()
+                restoreExternalEditorSessionIfNeeded()
+            }
         }
     }
 
@@ -182,13 +211,14 @@ class ScriptViewModel @Inject constructor(
     }
 
     private fun openPendingScriptIfAvailable() {
-        val (_, path) = pendingOpenScript ?: return
+        val (request, path) = pendingOpenScript ?: return
         pendingOpenScript = null
-        val script = findScriptByPath(_uiState.value.scripts, path)
-        if (script == null) {
-            _events.trySend(ScriptEvent.Message("未在脚本管理中找到脚本: $path"))
-        } else {
-            loadContent(script)
+        viewModelScope.launch {
+            val script = findScriptByPath(_uiState.value.scripts, path)
+                ?: findScriptByPath(scriptRepo.getScripts().getOrNull().orEmpty(), path)
+            if (lastOpenRequestId != request || _uiState.value.showContent) return@launch
+            if (script == null) _events.trySend(ScriptEvent.Message("未在脚本管理中找到脚本: $path"))
+            else loadContent(script)
         }
     }
 
@@ -843,6 +873,15 @@ class ScriptViewModel @Inject constructor(
         }
         _uiState.update { it.copy(isCreatingEntry = true, newEntryError = null) }
         viewModelScope.launch {
+            // The currently expanded pages cannot prove a name is unused.
+            val existing = scriptRepo.getScripts().getOrElse { error ->
+                _uiState.update { it.copy(isCreatingEntry = false, newEntryError = error.message ?: "加载失败") }
+                return@launch
+            }
+            if (findScriptEntryByPath(existing, targetPath) != null) {
+                _uiState.update { it.copy(isCreatingEntry = false, newEntryError = "同名文件或文件夹已存在") }
+                return@launch
+            }
             val result = when (s.newEntryType) {
                 ScriptEntryType.FILE -> scriptRepo.addScript(name, s.newFilePath, "")
                 ScriptEntryType.DIRECTORY -> scriptRepo.createScriptDirectory(name, s.newFilePath)

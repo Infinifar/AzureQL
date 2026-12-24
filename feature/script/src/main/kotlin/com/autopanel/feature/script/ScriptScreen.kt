@@ -489,6 +489,10 @@ fun ScriptScreen(
                     }
                     ScriptTree(
                         files = state.scripts,
+                        directories = state.directories,
+                        loading = state.loadingPaths,
+                        failed = state.failedPaths,
+                        load = { path, append -> viewModel.loadDirectory(path, append) },
                         modifier = Modifier.fillMaxSize(),
                         onClick = viewModel::loadContent,
                         onLongClick = { file ->

@@ -1,5 +1,6 @@
 package com.autopanel.core.data.repository
 
+import com.autopanel.core.model.DirectoryPage
 import com.autopanel.core.data.remote.AutoPanelApiService
 import com.autopanel.core.data.cache.ResponseCache
 import com.autopanel.core.data.script.ScriptDraftStore
@@ -25,7 +26,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -48,20 +48,34 @@ class ScriptRepositoryImpl @Inject constructor(
     private val api: AutoPanelApiService
         get() = apiProvider.get()
 
-    override suspend fun getCachedScripts(): List<ScriptFile>? =
-        responseCache.read(ResponseCache.SCRIPTS, ListSerializer(ScriptFile.serializer()))
-            ?.let { scripts -> withContext(Dispatchers.Default) { sortScripts(scripts) } }
+    private val rootKey = ResponseCache.SCRIPTS + ":root"
+    private val pageSerializer = DirectoryPage.serializer(ScriptFile.serializer())
+
+    override suspend fun cachedRoot() = responseCache.read(rootKey, pageSerializer)
+
+    override suspend fun scriptPage(path: String, after: String?, cached: DirectoryPage<ScriptFile>?): Result<DirectoryPage<ScriptFile>> {
+        val scope = responseCache.currentScope()
+        return directoryPage(
+            cached = cached,
+            after = after,
+            key = { it.key },
+            validate = { api.checkScriptEntries(it) },
+            fetch = { api.scriptEntries(path, it) }
+        ).mapCatching { page ->
+            check(scope == responseCache.currentScope()) { "已切换账户，请重试" }
+            page
+        }.onSuccess { page ->
+            if (scope != null && path.isEmpty() && after == null && page !== cached) {
+                responseCache.write(rootKey, pageSerializer, page, expectedScope = scope)
+            }
+        }
+    }
 
     override suspend fun getScripts(): Result<List<ScriptFile>> {
         return try {
             val res = api.getScripts()
             if (res.code == 200) {
                 val value = withContext(Dispatchers.Default) { sortScripts(res.data.orEmpty()) }
-                responseCache.write(
-                    ResponseCache.SCRIPTS,
-                    ListSerializer(ScriptFile.serializer()),
-                    value
-                )
                 Result.success(value)
             } else Result.failure(Exception(res.message ?: "获取脚本列表失败"))
         } catch (e: Exception) {

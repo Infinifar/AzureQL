@@ -26,6 +26,9 @@ internal fun DependencyInfo.isOperationActive(): Boolean =
         status == DependencyStatus.UNINSTALLING
 
 data class DepUiState(
+    val refreshStatusUnknown: Boolean = false,
+    val lookingForRefresh: Boolean = false,
+    val checkingType: String? = null,
     val deps: List<DependencyInfo> = emptyList(),
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,

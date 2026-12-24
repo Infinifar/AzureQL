@@ -1,5 +1,6 @@
 package com.autopanel.feature.script
 
+import com.autopanel.core.model.DirectoryPage
 import com.autopanel.core.model.ScriptFile
 import com.autopanel.core.model.ScriptHistoryDetail
 import com.autopanel.core.model.ScriptHistoryVersion
@@ -46,6 +47,9 @@ data class ScriptHistoryUiState(
 data class ScriptUiState(
     val section: ScriptSection = ScriptSection.SCRIPTS,
     val scripts: List<ScriptFile> = emptyList(),
+    val directories: Map<String, DirectoryPage<ScriptFile>> = emptyMap(),
+    val loadingPaths: Set<String> = emptySet(),
+    val failedPaths: Set<String> = emptySet(),
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val isImportingScripts: Boolean = false,

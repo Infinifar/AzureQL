@@ -1,8 +1,12 @@
 package com.autopanel.core.domain
 
+import com.autopanel.core.model.DependencyRefresh
 import com.autopanel.core.model.DependencyInfo
 
 interface DependencyRepository {
+    suspend fun startRefresh(type: String): Result<DependencyRefresh>
+    suspend fun refreshStatus(id: String? = null): Result<DependencyRefresh?>
+
     /** Last full browsing snapshot for the active account, including when it needs a refresh. */
     suspend fun getCachedDependencies(): List<DependencyInfo>?
 

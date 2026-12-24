@@ -1,5 +1,6 @@
 package com.autopanel.core.data.repository
 
+import com.autopanel.core.model.AnomalyPage
 import com.autopanel.core.data.remote.AutoPanelApiService
 import com.autopanel.core.data.cache.ResponseCache
 import com.autopanel.core.domain.DashboardRepository
@@ -24,6 +25,27 @@ class DashboardRepositoryImpl @Inject constructor(
 
     private val api: AutoPanelApiService
         get() = apiProvider.get()
+
+    override suspend fun concurrency() = try {
+        api.getSystemConfig().data?.effectiveCronConcurrency
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null // dashboard-only applications cannot read the system configuration
+    }
+
+    override suspend fun anomalies(
+        source: String, kind: String, at: Long, page: Int, revision: String?
+    ): Result<AnomalyPage> = try {
+        val response = api.scheduleAnomalies(source, kind, at, page, revision)
+        val data = response.data
+        if (response.code == 200 && data != null) Result.success(data)
+        else Result.failure(Exception(response.message ?: "加载失败"))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
 
     override suspend fun getCachedOverview(): DashboardOverview? =
         responseCache.read(ResponseCache.DASHBOARD_OVERVIEW, DashboardOverview.serializer())

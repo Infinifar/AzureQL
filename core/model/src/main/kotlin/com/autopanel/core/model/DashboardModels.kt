@@ -6,6 +6,9 @@ import kotlinx.serialization.Serializable
 /** GET /api/dashboard/overview */
 @Serializable
 data class DashboardOverview(
+    val serverNow: Long? = null,
+    val todayStopped: Int? = null,
+    val triggers: TriggerMetrics? = null,
     val total: Int? = null,
     val enabled: Int? = null,
     val disabled: Int? = null,
@@ -63,6 +66,8 @@ data class DashboardSystem(
 /** GET /api/dashboard/runtime */
 @Serializable
 data class DashboardRuntime(
+    val queuedTasks: Int? = null,
+    val oldestQueued: List<QueuedTask> = emptyList(),
     @SerialName("runningCount") val runningCount: Int? = null,
     @SerialName("queuedCount") val queuedCount: Int? = null,
     val running: List<DashboardRunningTask>? = null
@@ -87,4 +92,36 @@ data class DashboardTaskResultItem(
     @SerialName("successCount") val successCount: Int? = null,
     @SerialName("failCount") val failCount: Int? = null,
     val deleted: Boolean = false
+)
+
+@Serializable
+data class QueuedTask(val name: String? = null, @SerialName("queued_at") val queuedAt: Long? = null)
+
+@Serializable
+data class TriggerMetrics(
+    val observed: Int = 0,
+    val skipped: Int = 0,
+    val planned: Int = 0,
+    val triggerOnTime: Int = 0,
+    val waitP95: Long? = null,
+    val scriptStartP95: Long? = null
+)
+
+@Serializable
+data class ScheduleAnomaly(
+    val task: Int,
+    val name: String? = null,
+    val time: Long? = null,
+    val rule: String? = null,
+    val reason: String? = null
+)
+
+@Serializable
+data class AnomalyPage(
+    val rows: List<ScheduleAnomaly>,
+    val page: Int,
+    val pageSize: Int,
+    val total: Int,
+    val revision: String,
+    val changed: Boolean = false
 )

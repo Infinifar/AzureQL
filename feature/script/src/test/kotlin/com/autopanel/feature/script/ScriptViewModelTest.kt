@@ -47,7 +47,10 @@ class ScriptViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        coEvery { repository.getCachedScripts() } returns null
+        coEvery { repository.cachedRoot() } returns null
+        coEvery { repository.scriptPage(any(), any(), any()) } coAnswers {
+            repository.getScripts().map { com.autopanel.core.model.DirectoryPage(200, it) }
+        }
         coEvery { repository.getScripts() } returns Result.success(emptyList())
         coEvery { repository.discardDraft(any()) } returns Unit
         coEvery { repository.hasDraftChanges(any()) } returns Result.success(false)

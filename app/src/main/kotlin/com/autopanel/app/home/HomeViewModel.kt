@@ -76,6 +76,11 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    suspend fun concurrency() = dashboardRepo.concurrency()
+
+    suspend fun anomalies(source: String, kind: String, at: Long, page: Int, revision: String?) =
+        dashboardRepo.anomalies(source, kind, at, page, revision)
+
     fun refresh() {
         loadDashboard(includeCache = false)
     }

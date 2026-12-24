@@ -57,6 +57,7 @@ data class LogChunkResponse(
 /** system config 响应中 data.info 的结构 */
 @Serializable
 data class SystemConfigData(
+    val effectiveCronConcurrency: Int? = null,
     val info: SystemConfig? = null
 )
 

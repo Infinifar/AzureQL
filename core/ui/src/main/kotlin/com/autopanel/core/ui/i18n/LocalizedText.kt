@@ -55,6 +55,10 @@ private val englishTransientPluralRules = listOf(
 )
 
 private val messageReplacements = listOf(
+    "安装状态复查完成" to "Installation check complete",
+    "已有其他复查任务运行中" to "Another installation check is running",
+    "复查失败" to "Installation check failed",
+    "无法确认复查结果，请刷新列表" to "Could not confirm the result. Refresh the list.",
     "实例已经结束" to "Instance already ended",
     "已停止该实例" to "Instance stopped",
     "停止实例失败，请刷新执行记录" to "Could not stop instance. Refresh execution history.",

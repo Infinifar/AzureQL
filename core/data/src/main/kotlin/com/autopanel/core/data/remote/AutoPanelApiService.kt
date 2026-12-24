@@ -121,6 +121,15 @@ interface AutoPanelApiService {
     suspend fun activateImportedData(): ApiResponse<Unit>
 
     // ── Dashboard ──
+    @GET("api/dashboard/schedule-anomalies")
+    suspend fun scheduleAnomalies(
+        @Query("source") source: String,
+        @Query("kind") kind: String,
+        @Query("at") at: Long,
+        @Query("page") page: Int,
+        @Query("revision") revision: String?
+    ): ApiResponse<AnomalyPage>
+
     @GET("api/dashboard/overview")
     suspend fun getDashboardOverview(): ApiResponse<DashboardOverview>
 
@@ -250,6 +259,12 @@ interface AutoPanelApiService {
     suspend fun uploadEnvFile(@Body body: RequestBody): ApiResponse<Unit>
 
     // ── Scripts ──
+    @GET("api/scripts/entries")
+    suspend fun scriptEntries(@Query("path") path: String, @Query("after") after: String?): DirectoryPage<ScriptFile>
+
+    @POST("api/scripts/entries/check")
+    suspend fun checkScriptEntries(@Body versions: List<List<String?>>): DirectoryCheck
+
     @GET("api/scripts")
     suspend fun getScripts(): ApiResponse<List<ScriptFile>>
 
@@ -307,6 +322,15 @@ interface AutoPanelApiService {
     suspend fun downloadScript(@Body body: ScriptDeleteRequest): Response<ResponseBody>
 
     // ── Dependencies ──
+    @POST("api/dependencies/refresh")
+    suspend fun startDependencyRefresh(@Body request: Map<String, String>): ApiResponse<DependencyRefresh>
+
+    @GET("api/dependencies/refresh/active")
+    suspend fun activeDependencyRefresh(): ApiResponse<DependencyRefresh>
+
+    @GET("api/dependencies/refresh/{id}")
+    suspend fun dependencyRefresh(@Path("id") id: String): ApiResponse<DependencyRefresh>
+
     @GET("api/dependencies")
     suspend fun getDependencies(
         @Query("searchValue") search: String = "",
@@ -394,6 +418,12 @@ interface AutoPanelApiService {
     suspend fun resetAppSecret(@Path("id") id: Int): ApiResponse<AppInfo>
 
     // ── Logs ──
+    @GET("api/logs/entries")
+    suspend fun logEntries(@Query("path") path: String, @Query("after") after: String?): DirectoryPage<LogFile>
+
+    @POST("api/logs/entries/check")
+    suspend fun checkLogEntries(@Body versions: List<List<String?>>): DirectoryCheck
+
     @GET("api/logs/")
     suspend fun getLogFiles(): ApiResponse<List<LogFile>>
 

@@ -1,5 +1,6 @@
 package com.autopanel.core.domain
 
+import com.autopanel.core.model.AnomalyPage
 import com.autopanel.core.model.DashboardOverview
 import com.autopanel.core.model.DashboardRuntime
 import com.autopanel.core.model.DashboardSystem
@@ -9,6 +10,9 @@ import com.autopanel.core.model.DashboardTopTimeItem
 import com.autopanel.core.model.DashboardTaskResultItem
 
 interface DashboardRepository {
+    suspend fun concurrency(): Int?
+    suspend fun anomalies(source: String, kind: String, at: Long, page: Int, revision: String?): Result<AnomalyPage>
+
     suspend fun getCachedOverview(): DashboardOverview?
     suspend fun getCachedTrend(days: Int = 7): List<DashboardTrendItem>?
     suspend fun getCachedSystem(): DashboardSystem?

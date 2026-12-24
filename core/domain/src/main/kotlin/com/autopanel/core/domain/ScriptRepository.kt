@@ -1,5 +1,6 @@
 package com.autopanel.core.domain
 
+import com.autopanel.core.model.DirectoryPage
 import com.autopanel.core.model.ScriptFile
 import com.autopanel.core.model.ScriptHistoryDetail
 import com.autopanel.core.model.ScriptHistoryList
@@ -42,7 +43,13 @@ enum class ScriptDraftUploadResult {
 class ScriptHistoryConflictException(message: String) : Exception(message)
 
 interface ScriptRepository {
-    suspend fun getCachedScripts(): List<ScriptFile>?
+    suspend fun scriptPage(
+        path: String,
+        after: String? = null,
+        cached: DirectoryPage<ScriptFile>? = null
+    ): Result<DirectoryPage<ScriptFile>>
+
+    suspend fun cachedRoot(): DirectoryPage<ScriptFile>?
     suspend fun getScripts(): Result<List<ScriptFile>>
     suspend fun getScriptContent(filename: String, path: String): Result<String>
     suspend fun prepareDraft(script: ScriptFile): Result<ScriptDraft>

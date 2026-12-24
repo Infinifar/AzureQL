@@ -72,6 +72,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -129,6 +131,10 @@ private val EmptySystem = DashboardSystem(
 @Composable
 fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var diagnostics by remember { mutableStateOf(false) }
+    if (diagnostics) {
+        state.overview?.let { ScheduleDiagnostics(it, viewModel) { diagnostics = false } }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val englishUi = isEnglishUi()
 
@@ -167,6 +173,11 @@ fun HomeScreen(viewModel: HomeViewModel = hiltViewModel()) {
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 TopAppBar(
+                    actions = {
+                        TextButton(onClick = { diagnostics = true }, enabled = state.overview?.serverNow != null) {
+                            Text(localizedText("调度诊断", "Schedules"))
+                        }
+                    },
                     title = {
                         Text(
                             text = formatHomeTitle(state.serverAlias),
@@ -373,6 +384,9 @@ private fun OverviewCard(
                 )
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            overview.todayStopped?.let { count ->
+                Text(localizedText("今日停止 $count 次", "Stopped today · $count"), style = MaterialTheme.typography.bodySmall)
+            }
             OverviewSuccessRate(
                 icon = Icons.AutoMirrored.Filled.TrendingUp,
                 value = overview.successRate?.let { "$it%" } ?: "--",
@@ -514,7 +528,7 @@ private fun TaskDetailsOverlay(
                     )
                     StatTile(
                         Icons.Default.Schedule,
-                        runtime?.queuedCount.fmt(),
+                        runtime?.queuedTasks.fmt(),
                         localizedText("排队中", "Queued"),
                         Modifier.weight(1f)
                     )
@@ -593,8 +607,8 @@ private fun TaskDetailsOverlay(
                 Text(
                     if ((runtime?.queuedCount ?: 0) > 0) {
                         localizedText(
-                            "当前有 ${runtime?.queuedCount} 个任务排队；此版本 API 未提供排队任务名称。",
-                            "${englishQuantity(runtime?.queuedCount ?: 0, "task")} are queued; this API version does not provide their names."
+                            "排队任务 ${runtime?.queuedTasks.fmt()} · 触发 ${runtime?.queuedCount.fmt()} 次",
+                            "Queued tasks ${runtime?.queuedTasks.fmt()} · Triggers ${runtime?.queuedCount.fmt()}"
                         )
                     } else {
                         localizedText("当前没有排队任务", "No tasks are queued")
@@ -604,6 +618,9 @@ private fun TaskDetailsOverlay(
                 )
             }
 
+            items(runtime?.oldestQueued.orEmpty()) { queued ->
+                Text(queued.name ?: "--", style = MaterialTheme.typography.bodySmall)
+            }
             item { HorizontalDivider() }
             item { DetailSectionTitle(localizedText("今日执行次数 Top 5", "Top 5 runs today")) }
             item { TopCountHeader() }
@@ -843,6 +860,17 @@ private fun SystemCard(system: DashboardSystem?, onLongPress: () -> Unit) {
                 StatTile(Icons.Default.Memory, system.memUsagePercent?.let { "$it%" } ?: "--", localizedText("内存", "Memory"), Modifier.weight(1f))
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            val host = system.hostCpus
+            val memory = system.memTotal
+            if (host != null && memory != null && system.hostMemory != null) {
+                val available = memory / 1048576
+                val total = (system.hostMemory ?: 0L) / 1048576
+                Text(
+                    localizedText("容器内存 $available MiB · 宿主机 $host 核 / $total MiB",
+                        "Container $available MiB · Host $host cores / $total MiB"),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
             InlineStat(
                 icon = Icons.Default.Schedule,
                 label = localizedText("运行时长", "Uptime"),

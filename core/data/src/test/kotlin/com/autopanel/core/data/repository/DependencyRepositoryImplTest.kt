@@ -17,6 +17,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -33,6 +34,42 @@ class DependencyRepositoryImplTest {
         coEvery { getSession() } coAnswers { activeSession }
     }
     private val repository = DependencyRepositoryImpl(Provider { api }, sessions)
+
+    @Test fun oldResultCannotClearNewJobAndSwitchingAccountsDropsItsId() = runTest {
+        val old = com.autopanel.core.model.DependencyRefresh("old", "python3", "running")
+        val fresh = old.copy(id = "new")
+        coEvery { api.startDependencyRefresh(any()) } returnsMany listOf(
+            ApiResponse(code = 200, data = old), ApiResponse(code = 200, data = fresh)
+        )
+        coEvery { api.dependencyRefresh("old") } returns ApiResponse(code = 200, data = old.copy(state = "completed"))
+        coEvery { api.dependencyRefresh("new") } returns ApiResponse(code = 200, data = fresh)
+        coEvery { api.activeDependencyRefresh() } returns ApiResponse(code = 200)
+        repository.startRefresh("python3").getOrThrow()
+        repository.startRefresh("python3").getOrThrow()
+        repository.refreshStatus("old").getOrThrow()
+        assertEquals(fresh, repository.refreshStatus().getOrThrow())
+        activeSession = activeSession.copy(username = "bob")
+        assertNull(repository.refreshStatus().getOrThrow())
+        coVerify(exactly = 1) { api.dependencyRefresh("new") }
+    }
+
+    @Test fun conflictResumesTheActiveServerCheckAndInvalidatesSnapshotOnCompletion() = runTest {
+        val repo = browsingRepository()
+        val active = com.autopanel.core.model.DependencyRefresh("abc", "python3", "running")
+        coEvery { api.getDependencies("", "") } returns ApiResponse(code = 200, data = emptyList())
+        coEvery { api.startDependencyRefresh(any()) } throws retrofit2.HttpException(
+            retrofit2.Response.error<Any>(409, "busy".toResponseBody())
+        )
+        coEvery { api.activeDependencyRefresh() } returns ApiResponse(code = 200, data = active)
+        coEvery { api.dependencyRefresh("abc") } returns ApiResponse(code = 200, data = active.copy(state = "completed"))
+        repo.loadDependencyList().getOrThrow()
+        assertTrue(repo.startRefresh("linux").isFailure)
+        assertEquals(active, repo.startRefresh("nodejs").getOrThrow())
+        assertEquals("completed", repo.refreshStatus().getOrThrow()?.state)
+        repo.loadDependencyList().getOrThrow()
+        coVerify(exactly = 1) { api.startDependencyRefresh(any()) }
+        coVerify(exactly = 2) { api.getDependencies("", "") }
+    }
 
     @Test
     fun `full snapshot is reused until it expires and survives a failed refresh`() = runTest {

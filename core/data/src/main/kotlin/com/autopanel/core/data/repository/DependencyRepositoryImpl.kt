@@ -8,6 +8,8 @@ import com.autopanel.core.data.session.SessionSnapshot
 import com.autopanel.core.domain.DependencyRepository
 import com.autopanel.core.model.ApiResponse
 import com.autopanel.core.model.DependencyCreateRequest
+import com.autopanel.core.model.DependencyRefresh
+import retrofit2.HttpException
 import com.autopanel.core.model.DependencyInfo
 import com.autopanel.core.model.DependencyStatus
 import com.autopanel.core.model.DependencyType
@@ -107,10 +109,66 @@ class DependencyRepositoryImpl internal constructor(
             }
         }
 
+    // Retain the id while the screen is closed. A short job can finish between visits.
+    private var pendingRefresh: String? = null
+
+    override suspend fun startRefresh(type: String): Result<DependencyRefresh> = refreshRequest(starting = true) {
+        require(type == DependencyType.NODEJS || type == DependencyType.PYTHON)
+        try {
+            api.startDependencyRefresh(mapOf("type" to type))
+        } catch (e: HttpException) {
+            if (e.code() != 409) throw e
+            api.activeDependencyRefresh()
+        }
+    }.mapCatching { checkNotNull(it) { "复查任务已结束，请刷新列表" } }
+
+    override suspend fun refreshStatus(id: String?): Result<DependencyRefresh?> = refreshRequest(requestedId = id) { pending ->
+        val target = id ?: pending
+        if (target == null) api.activeDependencyRefresh()
+        else try {
+            api.dependencyRefresh(target)
+        } catch (e: HttpException) {
+            if (e.code() != 404) throw e
+            api.activeDependencyRefresh()
+        }
+    }
+
+    private suspend fun refreshRequest(
+        requestedId: String? = null,
+        starting: Boolean = false,
+        request: suspend (String?) -> ApiResponse<DependencyRefresh>
+    ): Result<DependencyRefresh?> {
+        return try {
+            sessionManager.getSession()
+            val (account, pending) = synchronized(listLock) { updateListAccount() to pendingRefresh }
+            checkNotNull(account) { "请先登录" }
+            val response = request(pending)
+            check(response.code == 200) { response.message ?: "复查失败" }
+            val job = response.data
+            synchronized(listLock) {
+                check(account == updateListAccount()) { "已切换账户，请重试" }
+                if (job != null || pending != null) {
+                    // A late poll for an older job must not replace a newly accepted check.
+                    val trackingCurrent = (requestedId == null || requestedId == pending) && pendingRefresh == pending
+                    if (starting || trackingCurrent || pendingRefresh == job?.id) {
+                        pendingRefresh = job?.takeIf { it.running }?.id
+                    }
+                    if (job?.running != true) invalidateList()
+                }
+            }
+            Result.success(job)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     private fun updateListAccount(): ListAccount? {
         val account = sessionManager.currentSession.listAccount()
         if (listAccount != account) {
             listAccount = account
+            pendingRefresh = null
             invalidateList()
         }
         return account

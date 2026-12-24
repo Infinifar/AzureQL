@@ -42,6 +42,35 @@ class DepViewModelTest {
         Dispatchers.resetMain()
     }
 
+    @Test fun statusFailureOffersReadOnlyRetryBeforeAnotherCheck() = runTest(dispatcher) {
+        coEvery { repository.refreshStatus(null) } returnsMany listOf(
+            Result.failure(IllegalStateException("offline")), Result.success(null)
+        )
+        val vm = DepViewModel(repository)
+        vm.checkInstalled()
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value.refreshStatusUnknown)
+        vm.checkInstalled()
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.refreshStatusUnknown)
+        coVerify(exactly = 0) { repository.startRefresh(any()) }
+    }
+
+    @Test fun reopeningResumesOneCheckAndRefreshesOnce() = runTest(dispatcher) {
+        val active = com.autopanel.core.model.DependencyRefresh("job", "python3", "running")
+        coEvery { repository.refreshStatus(null) } returns Result.success(active)
+        coEvery { repository.refreshStatus("job") } returns Result.success(active.copy(state = "completed"))
+        val vm = DepViewModel(repository)
+        vm.checkInstalled()
+        vm.checkInstalled("nodejs")
+        runCurrent()
+        assertEquals("python3", vm.uiState.value.checkingType)
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.checkingType)
+        coVerify(exactly = 0) { repository.startRefresh(any()) }
+        coVerify(exactly = 1) { repository.loadDependencyList(true) }
+    }
+
     @Test
     fun `name and type filters reuse the loaded list without new server queries`() = runTest(dispatcher) {
         val node = DependencyInfo(id = 1, name = "request", type = 0)

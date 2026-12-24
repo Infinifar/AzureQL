@@ -1,5 +1,9 @@
 package com.autopanel.feature.script
 
+import com.autopanel.core.ui.i18n.localizedText
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.TextButton
+import com.autopanel.core.model.DirectoryPage
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,6 +40,10 @@ import com.autopanel.core.model.ScriptFile
 @Composable
 internal fun ScriptTree(
     files: List<ScriptFile>,
+    directories: Map<String, DirectoryPage<ScriptFile>> = emptyMap(),
+    loading: Set<String> = emptySet(),
+    failed: Set<String> = emptySet(),
+    load: (String, Boolean) -> Unit = { _, _ -> },
     onClick: (ScriptFile) -> Unit,
     onLongClick: (ScriptFile) -> Unit,
     modifier: Modifier = Modifier,
@@ -44,9 +52,31 @@ internal fun ScriptTree(
     var expandedKeys by rememberSaveable(stateSaver = expandedScriptFoldersSaver) {
         mutableStateOf(emptySet<String>())
     }
-    val rows = remember(files, expandedKeys) { visibleScriptTreeRows(files, expandedKeys) }
+    val rows = remember(files, expandedKeys, directories, failed) {
+        visibleScriptTreeRows(files, expandedKeys, directories, failed)
+    }
+    // Expansions survive configuration changes. Load only missing folders after a root refresh.
+    LaunchedEffect(rows, directories.keys, loading) {
+        if ("" in loading) return@LaunchedEffect
+        rows.filter { it.expanded }.forEach { row ->
+            val path = row.file.currentScriptPath()
+            if (path !in directories && path !in failed && path !in loading) load(path, false)
+        }
+    }
     LazyColumn(modifier = modifier, contentPadding = PaddingValues(vertical = 8.dp)) {
         items(rows, key = { it.key }, contentType = { it.file.isDirectory }) { row ->
+            val more = row.footer
+            if (more != null) {
+                TextButton(onClick = { load(more, more !in failed) }, enabled = more !in loading) {
+                    val label = when (more) {
+                        in failed -> localizedText("重新加载", "Retry")
+                        in loading -> localizedText("加载中", "Loading")
+                        else -> localizedText("加载更多", "Load more")
+                    }
+                    Text("$label · /${more}")
+                }
+                return@items
+            }
             val key = row.key
             ScriptTreeItem(
                 file = row.file,
@@ -79,12 +109,15 @@ internal data class ScriptTreeRow(
     val file: ScriptFile,
     val key: String,
     val depth: Int,
-    val expanded: Boolean
+    val expanded: Boolean,
+    val footer: String? = null
 )
 
 internal fun visibleScriptTreeRows(
     files: List<ScriptFile>,
-    expandedKeys: Set<String>
+    expandedKeys: Set<String>,
+    directories: Map<String, DirectoryPage<ScriptFile>> = emptyMap(),
+    failed: Set<String> = emptySet()
 ): List<ScriptTreeRow> = buildList {
     val keyCounts = mutableMapOf<String, Int>()
 
@@ -105,7 +138,10 @@ internal fun visibleScriptTreeRows(
             }
             val expanded = file.isDirectory && key in expandedKeys
             add(ScriptTreeRow(resolvedFile, key, depth, expanded))
-            if (expanded) addRows(file.children.orEmpty(), path, depth + 1)
+            if (expanded) addRows(directories[path]?.data ?: file.children.orEmpty(), path, depth + 1)
+        }
+        if (directories[parentPath]?.next != null || parentPath in failed) {
+            add(ScriptTreeRow(ScriptFile(), "more:$parentPath", depth, false, footer = parentPath))
         }
     }
 

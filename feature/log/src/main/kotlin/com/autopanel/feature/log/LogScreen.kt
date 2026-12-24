@@ -1,5 +1,7 @@
 package com.autopanel.feature.log
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -91,7 +93,10 @@ fun SystemLogScreen(
             }
         }
     }
+    var browsing by remember { mutableStateOf(false) }
+    if (browsing) LogBrowser(viewModel) { browsing = false }
     SystemLogContent(
+        browse = { browsing = true },
         state = state,
         onBack = onBack,
         onDayClick = viewModel::showDay,
@@ -110,6 +115,7 @@ internal fun SystemLogContent(
     onDayClick: (String) -> Unit,
     onRefresh: () -> Unit,
     onDismissLog: () -> Unit,
+    browse: (() -> Unit)? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     modifier: Modifier = Modifier
 ) {
@@ -125,6 +131,9 @@ internal fun SystemLogContent(
                         }
                     },
                     actions = {
+                        if (browse != null) androidx.compose.material3.TextButton(onClick = browse) {
+                            Text(localizedText("日志目录", "Files"))
+                        }
                         IconButton(onClick = onRefresh) {
                             Icon(Icons.Default.Refresh, localizedText("刷新", "Refresh"))
                         }

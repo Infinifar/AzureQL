@@ -30,6 +30,11 @@ class SystemLogViewModel @Inject constructor(
 
     init { loadCalendar() }
 
+    suspend fun browse(path: String, after: String?, cached: com.autopanel.core.model.DirectoryPage<com.autopanel.core.model.LogFile>?) =
+        logRepository.logPage(path, after, cached)
+
+    suspend fun readTail(filename: String, parent: String) = logRepository.getLogContent(filename, parent)
+
     fun loadCalendar() {
         viewModelScope.launch {
             _uiState.update { it.copy(isInitializing = true) }

@@ -80,6 +80,7 @@ fun DepScreen(
     viewModel: DepViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(viewModel) { viewModel.checkInstalled() }
     val snackbarHostState = remember { SnackbarHostState() }
     val currentEnglishUi by rememberUpdatedState(isEnglishUi())
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
@@ -262,6 +263,34 @@ fun DepScreen(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (!state.isBatchMode && (state.typeFilter != "linux" || state.checkingType != null)) {
+                    item(key = "installation-check") {
+                        Column {
+                            val checking = state.checkingType
+                            if (checking != null) {
+                                val label = if (checking == "nodejs") "Node.js" else "Python"
+                                Text(localizedText("正在复查 $label 安装状态", "Checking $label installations"))
+                                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                            } else if (state.refreshStatusUnknown) {
+                                TextButton(onClick = { viewModel.checkInstalled() }) {
+                                    Text(localizedText("无法确认复查状态，重试查询", "Check status unavailable. Retry query"))
+                                }
+                            } else {
+                                Text(localizedText("复查安装状态", "Check installed packages"), style = MaterialTheme.typography.labelLarge)
+                                Row {
+                                    for ((type, label) in listOf("nodejs" to "Node.js", "python3" to "Python")) {
+                                        if (state.typeFilter.isEmpty() || type == state.typeFilter) {
+                                            TextButton(
+                                                enabled = !state.lookingForRefresh,
+                                                onClick = { viewModel.checkInstalled(type) }
+                                            ) { Text(label) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 items(state.deps, key = { it.id ?: it.hashCode().toString() }) { dep ->
                     DepItem(
                         dep = dep,
