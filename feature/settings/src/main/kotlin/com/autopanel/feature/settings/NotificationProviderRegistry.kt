@@ -54,7 +54,15 @@ internal object NotificationProviderRegistry {
             text("ntfyUsername", "用户名", "Username"), secret("ntfyPassword", "密码", "Password"),
             multiline("ntfyActions", "操作按钮", "Actions")
         )),
-        NotificationProviderSpec("serverChan", "Server 酱", "ServerChan", listOf(secret("serverChanKey", "SendKey", "SendKey", true))),
+        NotificationProviderSpec("serverChan", "Server 酱", "ServerChan", listOf(
+            secret("serverChanKey", "SendKey（Max / SC3 / Turbo）", "SendKey (Max / SC3 / Turbo)", true)
+        )),
+        NotificationProviderSpec("opush", "Opush", "Opush", listOf(
+            secret("opushKey", "推送密钥或完整地址", "Push key or full URL", true),
+            text("opushGroup", "分组", "Group"),
+            text("opushLevel", "通知级别", "Level"),
+            text("opushUrl", "点击跳转地址", "Destination URL")
+        )),
         NotificationProviderSpec("pushDeer", "PushDeer", "PushDeer", listOf(
             secret("pushDeerKey", "PushKey", "PushKey", true), text("pushDeerUrl", "服务地址", "Server URL")
         )),

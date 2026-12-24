@@ -517,7 +517,7 @@ class TaskViewModel @Inject constructor(
     }
 
     suspend fun previewSchedule(schedule: String) = taskRepo.previewSchedule(schedule)
-    suspend fun triggers(id: Int, before: TaskTrigger?) = taskRepo.taskTriggers(id, before)
+    suspend fun triggers(id: Int, before: TaskTrigger?) = taskRepo.taskTriggers(id, before?.cursor)
     suspend fun instances(id: Int, before: Long?) = taskRepo.taskInstances(id, before)
     suspend fun dailyResults(id: Int) = taskRepo.taskDailyResults(id)
     fun lastSubmission(id: Int) = lastSubmissions[id]

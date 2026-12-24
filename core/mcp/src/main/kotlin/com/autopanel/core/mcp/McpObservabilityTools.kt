@@ -2,15 +2,21 @@ package com.autopanel.core.mcp
 
 import com.autopanel.core.domain.DependencyRepository
 import com.autopanel.core.domain.LogRepository
+import com.autopanel.core.domain.TaskRepository
 import com.autopanel.core.model.DependencyStatus
 import com.autopanel.core.model.LogFile
+import com.autopanel.core.model.TaskLogQuery
+import com.autopanel.core.model.TriggerCursor
 import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -139,36 +145,184 @@ class ReadLogTailTool @Inject constructor(
     }
 }
 
-class GetTaskLogTool @Inject constructor(
-    private val logRepository: LogRepository
-) : AzureQlMcpTool {
+private const val HISTORY_PAGE_SIZE = 25
+
+private fun historyDefinition(name: String, description: String, cursor: JsonObjectBuilder.() -> Unit = {}) =
+    McpToolDefinition(
+        name = name,
+        description = description,
+        requiredScopes = setOf(McpScope.TASK_READ),
+        riskLevel = McpRiskLevel.LOW_READ,
+        inputProperties = buildJsonObject {
+            integerProperty("task_id", "Positive QingLong task ID")
+            cursor()
+        },
+        requiredInput = listOf("task_id")
+    )
+
+private fun invalidArgument(message: String) = McpToolOutcome.Failure("INVALID_ARGUMENT", message)
+
+private fun JsonObject.taskId() = (this["task_id"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 }
+
+internal fun JsonObject.positiveId(name: String) = (this[name] as? JsonPrimitive)
+    ?.takeUnless { it.isString }?.longOrNull?.takeIf { it in 1L..9_007_199_254_740_991L }
+
+private fun JsonObject.triggerId(name: String) = (this[name] as? JsonPrimitive)
+    ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() && it.length <= 256 && it.none(Char::isISOControl) }
+
+private fun <T> historyPage(
+    taskId: Int,
+    rows: List<T>,
+    cursor: JsonObjectBuilder.(T) -> Unit,
+    item: JsonObjectBuilder.(T) -> Unit
+) = McpToolOutcome.Success(buildJsonObject {
+    put("task_id", taskId)
+    putJsonArray("items") {
+        rows.take(HISTORY_PAGE_SIZE).forEach { row -> add(buildJsonObject { item(row) }) }
+    }
+    if (rows.size > HISTORY_PAGE_SIZE) cursor(rows[HISTORY_PAGE_SIZE - 1])
+}, "task_id=$taskId")
+
+class ListTaskTriggersTool @Inject constructor(private val repository: TaskRepository) : AzureQlMcpTool {
+    override val definition = historyDefinition(
+        "list_task_triggers", "Read up to 25 task triggers. Pass both cursor fields from the preceding page."
+    ) {
+        integerProperty("before_time", "Observed time in epoch milliseconds")
+        stringProperty("before_id", "Trigger ID at the cursor")
+    }
+
+    override suspend fun invoke(context: McpCallContext, arguments: JsonObject): McpToolOutcome {
+        val id = arguments.taskId() ?: return invalidArgument("task_id must be positive")
+        val before = if ("before_time" in arguments || "before_id" in arguments) {
+            val time = arguments.positiveId("before_time") ?: return invalidArgument("Invalid before_time")
+            val trigger = arguments.triggerId("before_id") ?: return invalidArgument("Invalid before_id")
+            TriggerCursor(time, trigger)
+        } else null
+        val rows = repository.taskTriggers(id, before).getOrElse { return qingLongUnavailable() }
+        return historyPage(id, rows, cursor = {
+            put("before_time", it.observedAt)
+            put("before_id", it.id)
+        }) { row ->
+            put("trigger_id", row.id)
+            put("source", row.source)
+            put("state", row.state)
+            put("observed_at_ms", row.observedAt)
+            put("started_at_ms", row.startedAt)
+            put("finished_at_ms", row.finishedAt)
+            put("queue_wait_ms", row.queueWaitMs)
+            put("exit_code", row.exitCode)
+        }
+    }
+}
+
+class ListTaskInstancesTool @Inject constructor(private val repository: TaskRepository) : AzureQlMcpTool {
+    override val definition = historyDefinition("list_task_instances", "Read up to 25 execution instances without logs.") {
+        integerProperty("before_id", "Instance ID at the cursor")
+    }
+
+    override suspend fun invoke(context: McpCallContext, arguments: JsonObject): McpToolOutcome {
+        val id = arguments.taskId() ?: return invalidArgument("task_id must be positive")
+        val before = arguments.positiveId("before_id")
+        if ("before_id" in arguments && before == null) return invalidArgument("Invalid before_id")
+        val rows = repository.taskInstances(id, before).getOrElse { return qingLongUnavailable() }
+        return historyPage(id, rows, cursor = { put("before_id", it.id) }) { row ->
+            put("instance_id", row.id)
+            put("status", row.status)
+            put("running", row.running)
+            put("started_at_seconds", row.startedAtSeconds)
+            put("finished_at_seconds", row.finishedAtSeconds)
+            put("exit_code", row.exitCode)
+        }
+    }
+}
+
+class GetTaskDailyResultsTool @Inject constructor(private val repository: TaskRepository) : AzureQlMcpTool {
+    override val definition = historyDefinition(
+        "get_task_daily_results", "Read exit and booked results separately for the last seven panel days."
+    )
+
+    override suspend fun invoke(context: McpCallContext, arguments: JsonObject): McpToolOutcome {
+        val id = arguments.taskId() ?: return invalidArgument("task_id must be positive")
+        val rows = repository.taskDailyResults(id).getOrElse { return qingLongUnavailable() }
+        return historyPage(id, rows.take(7), cursor = {}) { row ->
+            put("day", row.day)
+            put("exit_success", row.exitSuccess)
+            put("exit_fail", row.exitFail)
+            put("booked_success", row.bookedSuccess)
+            put("booked_fail", row.bookedFail)
+            put("supplement", row.supplement)
+        }
+    }
+}
+
+class GetDependencyRefreshTool @Inject constructor(private val repository: DependencyRepository) : AzureQlMcpTool {
+    override val definition = McpToolDefinition(
+        name = "get_dependency_refresh",
+        description = "Read a dependency check by job_id, or resume the account's last pending check.",
+        requiredScopes = setOf(McpScope.DEPENDENCY_READ),
+        riskLevel = McpRiskLevel.LOW_READ,
+        inputProperties = buildJsonObject { stringProperty("job_id", "Optional dependency check UUID") }
+    )
+
+    override suspend fun invoke(context: McpCallContext, arguments: JsonObject): McpToolOutcome {
+        val id = (arguments["job_id"] as? JsonPrimitive)?.contentOrNull
+        if ("job_id" in arguments && (id == null || !JOB_ID.matches(id))) return invalidArgument("Invalid job_id")
+        val job = repository.refreshStatus(id).getOrElse { return qingLongUnavailable() }
+        if (id != null && job?.id != id) return McpToolOutcome.Failure("NOT_FOUND", "Check no longer available")
+        return McpToolOutcome.Success(buildJsonObject {
+            put("found", job != null)
+            job?.let {
+                put("job_id", it.id)
+                put("type", it.type)
+                put("state", it.state)
+            }
+        })
+    }
+
+    private companion object {
+        val JOB_ID = Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+    }
+}
+
+class GetTaskLogTool @Inject constructor(private val repository: TaskRepository) : AzureQlMcpTool {
     override val definition = McpToolDefinition(
         name = "get_task_log",
-        description = "Read a bounded tail of the latest log for a QingLong task ID.",
+        description = "Read a bounded task log tail. Use trigger_id or instance_id to target one run.",
         requiredScopes = setOf(McpScope.LOG_READ),
         riskLevel = McpRiskLevel.SENSITIVE_READ,
         inputProperties = buildJsonObject {
             integerProperty("task_id", "Positive QingLong task ID")
+            stringProperty("trigger_id", "Optional trigger ID, mutually exclusive with instance_id")
+            integerProperty("instance_id", "Optional positive execution instance ID")
             integerProperty("lines", "Maximum trailing lines from 1 to 1000")
             integerProperty("max_bytes", "Maximum UTF-8 response bytes from 1 to 65536")
-        }
+        },
+        requiredInput = listOf("task_id")
     )
 
     override suspend fun invoke(context: McpCallContext, arguments: JsonObject): McpToolOutcome {
-        val taskId = arguments.int("task_id", 0)
-        if (taskId <= 0) return McpToolOutcome.Failure("INVALID_ARGUMENT", "task_id must be positive")
+        val id = arguments.taskId() ?: return invalidArgument("task_id must be positive")
+        val trigger = arguments.triggerId("trigger_id")
+        val instance = arguments.positiveId("instance_id")
+        if (("trigger_id" in arguments && trigger == null) || ("instance_id" in arguments && instance == null) ||
+            (trigger != null && instance != null)) return invalidArgument("Specify at most one valid log target")
         val lines = arguments.int("lines", DEFAULT_TAIL_LINES).coerceIn(1, MAX_TAIL_LINES)
         val maxBytes = arguments.int("max_bytes", MAX_CONTENT_BYTES).coerceIn(1, MAX_CONTENT_BYTES)
-        val content = logRepository.getTaskLog(taskId).getOrElse { return qingLongUnavailable() }
-        val tail = boundedTail(content, lines, maxBytes)
+        val chunk = repository.getTaskLogChunk(
+            id, tail = true, limit = MAX_CONTENT_BYTES, query = TaskLogQuery(trigger, instance)
+        ).getOrElse { return qingLongUnavailable() }
+        val tail = boundedTail(chunk.content, lines, maxBytes)
         return McpToolOutcome.Success(buildJsonObject {
-            put("task_id", taskId)
+            put("task_id", id)
+            instance?.let { put("instance_id", it) }
+            (trigger ?: chunk.triggerId)?.let { put("trigger_id", it) }
+            chunk.logStatus?.let { put("log_status", it) }
             put("content", tail.content)
             put("requested_lines", lines)
             put("returned_lines", tail.returnedLines)
             put("returned_bytes", tail.returnedBytes)
-            put("truncated", tail.truncated)
-        }, targetSummary = "task_id=$taskId")
+            put("truncated", chunk.offset > 0 || chunk.truncated || tail.truncated)
+        }, targetSummary = "task_id=$id")
     }
 }
 
@@ -255,14 +409,14 @@ private fun qingLongUnavailable() = McpToolOutcome.Failure(
 private fun JsonObject.string(name: String): String = this[name]?.jsonPrimitive?.contentOrNull.orEmpty()
 private fun JsonObject.int(name: String, default: Int): Int = this[name]?.jsonPrimitive?.intOrNull ?: default
 
-private fun kotlinx.serialization.json.JsonObjectBuilder.stringProperty(name: String, description: String) {
+private fun JsonObjectBuilder.stringProperty(name: String, description: String) {
     putJsonObject(name) {
         put("type", "string")
         put("description", description)
     }
 }
 
-private fun kotlinx.serialization.json.JsonObjectBuilder.integerProperty(name: String, description: String) {
+private fun JsonObjectBuilder.integerProperty(name: String, description: String) {
     putJsonObject(name) {
         put("type", "integer")
         put("description", description)

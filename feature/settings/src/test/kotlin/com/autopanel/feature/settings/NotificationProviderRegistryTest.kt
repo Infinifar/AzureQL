@@ -9,6 +9,23 @@ import org.junit.Test
 
 class NotificationProviderRegistryTest {
     @Test
+    fun opushKeepsEndpointSecretAndSendsOnlySelectedFields() {
+        val spec = requireNotNull(NotificationProviderRegistry.find("opush"))
+        val key = spec.fields.single { it.key == "opushKey" }
+        assertTrue(key.required)
+        assertEquals(NotificationFieldKind.Secret, key.kind)
+        val values = mapOf(
+            "opushKey" to "https://example.test/key", "opushGroup" to "team",
+            "opushLevel" to "active", "opushUrl" to "https://example.test/"
+        )
+        val payload = buildNotificationPayload(
+            JsonObject(mapOf("serverChanKey" to JsonPrimitive("old"))), "serverChan", "opush", values
+        )
+        assertEquals(values.keys + "type", payload.keys)
+        values.forEach { (name, value) -> assertEquals(JsonPrimitive(value), payload[name]) }
+    }
+
+    @Test
     fun `same provider preserves unknown server fields but applies edited values`() {
         val original = JsonObject(mapOf(
             "type" to JsonPrimitive("gotify"),

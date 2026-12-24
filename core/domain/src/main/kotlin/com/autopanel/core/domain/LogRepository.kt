@@ -14,7 +14,6 @@ interface LogRepository {
 
     suspend fun getLogFiles(): Result<List<LogFile>>
     suspend fun getLogContent(file: String, path: String = ""): Result<String>
-    suspend fun getTaskLog(taskId: Int): Result<String>
     suspend fun getLoginLogs(): Result<List<LoginLogEntry>>
     suspend fun getSystemLog(day: String, limit: Int = 1_048_576): Result<SystemLogContent>
     suspend fun deleteLog(log: LogFile): Result<Unit>

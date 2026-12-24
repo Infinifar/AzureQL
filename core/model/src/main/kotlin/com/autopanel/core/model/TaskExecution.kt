@@ -6,6 +6,8 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class SchedulePreview(val times: List<Long>, val timezone: String)
 
+data class TriggerCursor(val observedAt: Long, val id: String)
+
 @Serializable
 data class TaskTrigger(
     val id: String,
@@ -17,7 +19,9 @@ data class TaskTrigger(
     @SerialName("queue_wait_ms") val queueWaitMs: Long? = null,
     @SerialName("exit_code") val exitCode: Int? = null,
     val reason: String? = null
-)
+) {
+    val cursor get() = TriggerCursor(observedAt, id)
+}
 
 @Serializable
 data class TaskInstance(

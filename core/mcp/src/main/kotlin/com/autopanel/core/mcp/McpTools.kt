@@ -70,6 +70,11 @@ class McpToolRegistry @Inject constructor(
     listLogs: ListLogsTool,
     readLogTail: ReadLogTailTool,
     getTaskLog: GetTaskLogTool,
+    listTaskTriggers: ListTaskTriggersTool,
+    listTaskInstances: ListTaskInstancesTool,
+    getTaskDailyResults: GetTaskDailyResultsTool,
+    getDependencyRefresh: GetDependencyRefreshTool,
+    refreshDependencies: RefreshDependenciesTool,
     getOperation: GetOperationTool,
     createScript: CreateScriptTool,
     updateScript: UpdateScriptTool,
@@ -95,6 +100,11 @@ class McpToolRegistry @Inject constructor(
         listLogs,
         readLogTail,
         getTaskLog,
+        listTaskTriggers,
+        listTaskInstances,
+        getTaskDailyResults,
+        getDependencyRefresh,
+        refreshDependencies,
         getOperation,
         createScript,
         updateScript,
@@ -141,6 +151,7 @@ class ServerStatusTool @Inject constructor(
                     put("today_runs", value.todayRuns)
                     put("today_success", value.todaySuccess)
                     put("today_fail", value.todayFail)
+                    put("today_stopped", value.todayStopped)
                     put("success_rate", value.successRate)
                 }
             }
@@ -156,6 +167,7 @@ class ServerStatusTool @Inject constructor(
                 putJsonObject("runtime") {
                     put("running_count", value.runningCount)
                     put("queued_count", value.queuedCount)
+                    put("queued_tasks", value.queuedTasks)
                 }
             }
         }, targetSummary = "active account status")
@@ -195,6 +207,10 @@ class ListTasksTool @Inject constructor(
                         put("name", task.name)
                         put("schedule", task.schedule)
                         put("status", task.statusText)
+                        put("next_run_ms", task.nextRunTime)
+                        put("skip_if_pending", task.skipIfPending)
+                        put("max_queue_wait", task.maxQueueWait)
+                        put("catchup_seconds", task.catchupSeconds)
                         put("disabled", task.isDisabled == 1)
                         put("pinned", task.pinned)
                         put("labels", JsonArray(task.labels.orEmpty().map(::JsonPrimitive)))

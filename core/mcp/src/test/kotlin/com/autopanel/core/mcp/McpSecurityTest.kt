@@ -11,6 +11,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class McpSecurityTest {
+    @Test fun accountSwitchRejectsPendingAndInFlightRequests() = runBlocking {
+        var active = "account"
+        val fixture = securityFixture(account = { active })
+        val context = McpCallContext("request", fixture.store.agents.value.single(), "account")
+        val outcome = fixture.security.withActiveAccount(context) {
+            active = "other"
+            McpToolOutcome.Success(kotlinx.serialization.json.buildJsonObject { })
+        }
+        assertEquals("ACCOUNT_NOT_ALLOWED", (outcome as McpToolOutcome.Failure).code)
+        val refused = fixture.security.withActiveAccount(context) { error("must not run") }
+        assertEquals("ACCOUNT_NOT_ALLOWED", (refused as McpToolOutcome.Failure).code)
+    }
+
     @Test
     fun `limiter caps concurrent requests at four and releases permits`() {
         val limiter = McpRequestLimiter()
@@ -146,7 +159,10 @@ class McpSecurityTest {
 
 private data class SecurityFixture(val security: McpHttpSecurity, val store: SecurityTestAgentStore)
 
-private fun securityFixture(currentAccountId: String = "account"): SecurityFixture {
+private fun securityFixture(
+    currentAccountId: String = "account",
+    account: () -> String = { currentAccountId }
+): SecurityFixture {
     val agent = McpAgent(
         id = McpAgentId("agent"),
         name = "Agent",
@@ -156,7 +172,7 @@ private fun securityFixture(currentAccountId: String = "account"): SecurityFixtu
     )
     val store = SecurityTestAgentStore(agent)
     val provider = object : ActiveAccountIdentityProvider {
-        override suspend fun current() = ActiveAccountIdentity(currentAccountId, "Account")
+        override suspend fun current() = ActiveAccountIdentity(account(), "Account")
     }
     return SecurityFixture(
         McpHttpSecurity(store, provider, McpRequestLimiter(), object : McpAuditLogger {

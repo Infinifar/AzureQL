@@ -2,20 +2,88 @@ package com.autopanel.core.mcp
 
 import com.autopanel.core.domain.DependencyRepository
 import com.autopanel.core.domain.LogRepository
+import com.autopanel.core.domain.TaskRepository
 import com.autopanel.core.model.DependencyInfo
+import com.autopanel.core.model.DependencyRefresh
 import com.autopanel.core.model.DependencyStatus
 import com.autopanel.core.model.LogFile
+import com.autopanel.core.model.TaskDailyResult
+import com.autopanel.core.model.TaskInstance
+import com.autopanel.core.model.TaskLogChunk
+import com.autopanel.core.model.TaskLogQuery
+import com.autopanel.core.model.TaskTrigger
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class McpObservabilityToolsTest {
+    private val taskArgs = buildJsonObject { put("task_id", 42) }
+
+    @Test fun historyReturnsTheLastVisibleCursorAndOmitsSensitiveFields() = runBlocking {
+        val repository = mockk<TaskRepository>()
+        val triggers = (1..26).map { TaskTrigger("t$it", "finished", "manual", 1000L, reason = "hidden") }
+        coEvery { repository.taskTriggers(42) } returns Result.success(triggers)
+        coEvery { repository.taskInstances(42) } returns Result.success(listOf(TaskInstance(123L, 0, 1000)))
+        coEvery { repository.taskDailyResults(42) } returns Result.success(
+            listOf(TaskDailyResult("2026-12-24", 1, 2, 3, 4, 5))
+        )
+        val tool = ListTaskTriggersTool(repository)
+        assertEquals(setOf(McpScope.TASK_READ), tool.definition.requiredScopes)
+        val result = tool.invoke(observabilityContext(), taskArgs) as McpToolOutcome.Success
+        assertEquals(25, result.payload.getValue("items").jsonArray.size)
+        assertEquals("\"t25\"", result.payload["before_id"].toString())
+        assertFalse("hidden" in result.payload.toString())
+        val partial = buildJsonObject {
+            put("task_id", 42)
+            put("before_id", "t25")
+        }
+        assertTrue(tool.invoke(observabilityContext(), partial) is McpToolOutcome.Failure)
+        val instances = ListTaskInstancesTool(repository).invoke(observabilityContext(), taskArgs) as McpToolOutcome.Success
+        assertTrue("\"running\":true" in instances.payload.toString())
+        val days = GetTaskDailyResultsTool(repository).invoke(observabilityContext(), taskArgs) as McpToolOutcome.Success
+        assertTrue("\"booked_fail\":4" in days.payload.toString())
+        assertTrue("\"exit_fail\":2" in days.payload.toString())
+    }
+
+    @Test fun targetedLogsNeverFallBackToTheLatestRun() = runBlocking {
+        val repository = mockk<TaskRepository>()
+        coEvery { repository.getTaskLogChunk(42, tail = true, query = TaskLogQuery(instanceId = 7)) } returns
+            Result.success(TaskLogChunk("last", 100, 104, 104, false, logPath = "secret-path"))
+        val tool = GetTaskLogTool(repository)
+        assertEquals(setOf(McpScope.LOG_READ), tool.definition.requiredScopes)
+        val log = tool.invoke(observabilityContext(), buildJsonObject {
+            put("task_id", 42)
+            put("instance_id", 7)
+        }) as McpToolOutcome.Success
+        assertTrue("\"truncated\":true" in log.payload.toString())
+        assertFalse("secret-path" in log.payload.toString())
+        val invalid = buildJsonObject {
+            put("task_id", 42)
+            put("instance_id", 7)
+            put("trigger_id", "t")
+        }
+        assertTrue(tool.invoke(observabilityContext(), invalid) is McpToolOutcome.Failure)
+        coVerify(exactly = 1) { repository.getTaskLogChunk(any(), any(), any(), any(), any()) }
+    }
+
+    @Test fun readingAReplacedJobDoesNotReportAnotherCheckOrStartOne() = runBlocking {
+        val repository = mockk<DependencyRepository>()
+        val id = "00000000-0000-4000-8000-000000000000"
+        coEvery { repository.refreshStatus(id) } returns Result.success(DependencyRefresh("other", "nodejs", "running"))
+        val tool = GetDependencyRefreshTool(repository)
+        val result = tool.invoke(observabilityContext(), buildJsonObject { put("job_id", id) })
+        assertEquals("NOT_FOUND", (result as McpToolOutcome.Failure).code)
+        coVerify(exactly = 0) { repository.startRefresh(any()) }
+    }
+
     @Test
     fun `dependency check uses exact name and reports installed state`() = runBlocking {
         val repository = mockk<DependencyRepository>()
@@ -86,8 +154,9 @@ class McpObservabilityToolsTest {
 
     @Test
     fun `task log tail respects utf8 byte suffix limit`() = runBlocking {
-        val repository = mockk<LogRepository>()
-        coEvery { repository.getTaskLog(42) } returns Result.success("A龙B")
+        val repository = mockk<TaskRepository>()
+        coEvery { repository.getTaskLogChunk(42, tail = true) } returns
+            Result.success(TaskLogChunk("A龙B", 0, 5, 5, false))
         val outcome = GetTaskLogTool(repository).invoke(
             observabilityContext(),
             buildJsonObject {

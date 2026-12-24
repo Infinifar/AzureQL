@@ -1,39 +1,39 @@
 package com.autopanel.core.data.repository
 
-import com.autopanel.core.data.remote.LocalNetworkPermissionException
-import kotlinx.serialization.SerializationException
-import java.io.IOException
-import java.net.ConnectException
-import java.net.UnknownHostException
-import javax.net.ssl.SSLHandshakeException
-import javax.net.ssl.SSLPeerUnverifiedException
-import com.autopanel.core.data.remote.AutoPanelApiService
 import com.autopanel.core.data.cache.ResponseCache
+import com.autopanel.core.data.remote.AutoPanelApiService
+import com.autopanel.core.data.remote.LocalNetworkPermissionException
 import com.autopanel.core.domain.TaskRepository
 import com.autopanel.core.model.ApiResponse
-import com.autopanel.core.model.TaskTrigger
-import com.autopanel.core.model.TaskLogQuery
-import com.autopanel.core.model.TaskSubmission
 import com.autopanel.core.model.TaskCreateRequest
 import com.autopanel.core.model.TaskDraft
 import com.autopanel.core.model.TaskInfo
-import com.autopanel.core.model.TaskLogChunk
-import com.autopanel.core.model.TaskUpdateRequest
 import com.autopanel.core.model.TaskListData
-import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import retrofit2.HttpException
+import com.autopanel.core.model.TaskLogChunk
+import com.autopanel.core.model.TaskLogQuery
+import com.autopanel.core.model.TaskSubmission
+import com.autopanel.core.model.TaskUpdateRequest
+import com.autopanel.core.model.TriggerCursor
+import java.io.IOException
+import java.net.ConnectException
+import java.net.UnknownHostException
 import javax.inject.Inject
 import javax.inject.Provider
 import javax.inject.Singleton
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import retrofit2.HttpException
 
 @Singleton
 class TaskRepositoryImpl @Inject constructor(
@@ -134,7 +134,7 @@ class TaskRepositoryImpl @Inject constructor(
     }
     override suspend fun previewSchedule(schedule: String) = read { api.previewSchedule(schedule) }
 
-    override suspend fun taskTriggers(id: Int, before: TaskTrigger?) =
+    override suspend fun taskTriggers(id: Int, before: TriggerCursor?) =
         read { api.taskTriggers(id, before?.observedAt, before?.id) }
 
     override suspend fun taskInstances(id: Int, before: Long?) = read { api.taskInstances(id, before) }

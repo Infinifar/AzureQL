@@ -64,7 +64,7 @@ class DependencyRepositoryImplTest {
         coEvery { api.dependencyRefresh("abc") } returns ApiResponse(code = 200, data = active.copy(state = "completed"))
         repo.loadDependencyList().getOrThrow()
         assertTrue(repo.startRefresh("linux").isFailure)
-        assertEquals(active, repo.startRefresh("nodejs").getOrThrow())
+        assertEquals(active.copy(resumed = true), repo.startRefresh("nodejs").getOrThrow())
         assertEquals("completed", repo.refreshStatus().getOrThrow()?.state)
         repo.loadDependencyList().getOrThrow()
         coVerify(exactly = 1) { api.startDependencyRefresh(any()) }

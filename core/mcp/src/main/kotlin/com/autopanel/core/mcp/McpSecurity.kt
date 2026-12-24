@@ -544,6 +544,17 @@ class McpHttpSecurity @Inject constructor(
         return McpAuthorizationResult.Allowed(McpCallContext(requestId, agent, account.stableId))
     }
 
+    /** Authorization happens before protocol dispatch. Discard a response if the account changed in flight. */
+    internal suspend fun withActiveAccount(
+        context: McpCallContext,
+        invoke: suspend () -> McpToolOutcome
+    ): McpToolOutcome {
+        val changed = McpToolOutcome.Failure("ACCOUNT_NOT_ALLOWED", "The active account changed during this request")
+        if (accountIdentityProvider.current()?.stableId != context.accountId) return changed
+        val outcome = invoke()
+        return if (accountIdentityProvider.current()?.stableId == context.accountId) outcome else changed
+    }
+
     fun release(context: McpCallContext) = limiter.release(context.agent.id)
 
     private suspend fun reject(requestId: String, outcome: String, agent: McpAgent? = null) {

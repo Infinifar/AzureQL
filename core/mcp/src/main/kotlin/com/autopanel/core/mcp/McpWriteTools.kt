@@ -1,6 +1,5 @@
 package com.autopanel.core.mcp
 
-import com.autopanel.core.model.TaskRunReceipt
 import com.autopanel.core.domain.DependencyRepository
 import com.autopanel.core.domain.EnvRepository
 import com.autopanel.core.domain.ScriptDraftUploadResult
@@ -11,6 +10,7 @@ import com.autopanel.core.model.ScriptFile
 import com.autopanel.core.model.TaskDraft
 import com.autopanel.core.model.TaskExtraSchedule
 import com.autopanel.core.model.TaskInfo
+import com.autopanel.core.model.TaskRunReceipt
 import com.autopanel.core.model.TaskScheduleType
 import com.autopanel.core.model.toDraft
 import java.nio.charset.StandardCharsets
@@ -216,10 +216,69 @@ class StopTaskTool @Inject constructor(
     private val repository: TaskRepository,
     private val operationManager: McpOperationManager
 ) : AzureQlMcpTool {
-    override val definition = taskExecutionDefinition("stop_task", "Stop one QingLong task after confirmation.")
+    override val definition = taskExecutionDefinition(
+        "stop_task", "Stop one instance when instance_id is supplied, or all executions of this task after confirmation.",
+        allowInstance = true
+    )
 
-    override suspend fun invoke(context: McpCallContext, arguments: JsonObject): McpToolOutcome =
-        mutateTask(context, arguments, repository, operationManager, definition) { id -> repository.stopTasks(listOf(id)).map { null } }
+    override suspend fun invoke(context: McpCallContext, arguments: JsonObject): McpToolOutcome {
+        if ("instance_id" !in arguments) {
+            return mutateTask(context, arguments, repository, operationManager, definition) { id ->
+                repository.stopTasks(listOf(id)).map { null }
+            }
+        }
+        val instance = arguments.positiveId("instance_id") ?: return invalid("instance_id must be positive")
+        val id = arguments.number("id")
+        if (id <= 0) return invalid("id must be positive")
+        val summary = "task_id=$id instance_id=$instance"
+        return controlled(context, arguments, operationManager, definition, summary) { operationId ->
+            val result = repository.stopInstance(id, instance).getOrElse { return@controlled unavailable() }
+            if (result !in setOf("stopped", "ended")) return@controlled unavailable()
+            McpToolOutcome.Success(buildJsonObject {
+                put("ok", true)
+                put("operation_id", operationId)
+                put("task_id", id)
+                put("instance_id", instance)
+                put("outcome", result)
+                put("stopped", result == "stopped")
+            }, summary)
+        }
+    }
+}
+
+class RefreshDependenciesTool @Inject constructor(
+    private val repository: DependencyRepository,
+    private val operationManager: McpOperationManager
+) : AzureQlMcpTool {
+    override val definition = controlledDefinition(
+        name = "refresh_dependencies",
+        description = "Request a Node.js or Python installation check after confirmation. May resume an existing check.",
+        scopes = setOf(McpScope.DEPENDENCY_WRITE),
+        risk = McpRiskLevel.EXECUTION,
+        properties = buildJsonObject {
+            controlledProperties()
+            stringProperty("type", "nodejs or python3")
+        },
+        required = listOf("idempotency_key", "type")
+    )
+
+    override suspend fun invoke(context: McpCallContext, arguments: JsonObject): McpToolOutcome {
+        val type = arguments.text("type")
+        if (type != DependencyType.NODEJS && type != DependencyType.PYTHON) return invalid("type must be nodejs or python3")
+        val summary = "check installed packages ($type)"
+        return controlled(context, arguments, operationManager, definition, summary) { operationId ->
+            val job = repository.startRefresh(type).getOrElse { return@controlled unavailable() }
+            McpToolOutcome.Success(buildJsonObject {
+                put("ok", true)
+                put("operation_id", operationId)
+                put("job_id", job.id)
+                put("type", job.type)
+                put("job_state", job.state)
+                put("submitted", !job.resumed)
+                put("resumed", job.resumed)
+            }, summary)
+        }
+    }
 }
 
 class InstallDependencyTool @Inject constructor(
@@ -500,6 +559,7 @@ private suspend fun controlled(
     }
 }
 
+// The top-level state describes the MCP operation. Panel jobs and triggers have their own lifecycle.
 private fun McpToolOutcome.withOperation(operationId: String): McpToolOutcome = when (this) {
     is McpToolOutcome.Success -> McpToolOutcome.Success(
         payload = JsonObject(payload + mapOf(
@@ -722,7 +782,7 @@ private fun controlledDefinition(
     required: List<String>
 ) = McpToolDefinition(name, description, scopes, risk, properties, required)
 
-private fun taskExecutionDefinition(name: String, description: String) = controlledDefinition(
+private fun taskExecutionDefinition(name: String, description: String, allowInstance: Boolean = false) = controlledDefinition(
     name,
     description,
     setOf(McpScope.TASK_EXECUTE),
@@ -730,6 +790,7 @@ private fun taskExecutionDefinition(name: String, description: String) = control
     buildJsonObject {
         controlledProperties()
         integerProperty("id", "Positive QingLong task ID")
+        if (allowInstance) integerProperty("instance_id", "Only stop this execution instance")
     },
     listOf("idempotency_key", "id")
 )
@@ -868,7 +929,7 @@ private fun taskMutationSuccess(operationId: String, id: Int?, name: String, rec
         put("name", name)
         put("submitted", receipt?.queued ?: true)
         receipt?.let {
-            put("state", it.state)
+            put("trigger_state", it.state)
             if (it.triggerId.isNotBlank()) put("trigger_id", it.triggerId)
             it.reason?.let { reason -> put("reason", reason) }
         }

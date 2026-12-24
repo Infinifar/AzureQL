@@ -63,17 +63,6 @@ class LogRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun getTaskLog(taskId: Int): Result<String> {
-        return try {
-            val res = api.getTaskLog(taskId)
-            if (res.code == 200) Result.success(res.data ?: "")
-            else Result.failure(Exception(res.message ?: "获取任务日志失败"))
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Result.failure(e)
-        }
-    }
-
     override suspend fun getLoginLogs(): Result<List<LoginLogEntry>> {
         return try {
             val res = api.getLoginLogs()

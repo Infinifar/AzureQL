@@ -934,8 +934,8 @@ private fun InlineStat(
     icon: ImageVector,
     label: String,
     value: String,
-    tint: Color = MaterialTheme.colorScheme.primary,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary
 ) {
     Row(
         modifier = modifier,
@@ -982,8 +982,8 @@ private fun formatDurationMillis(milliseconds: Long?): String {
 private fun OverviewSuccessRate(
     icon: ImageVector,
     value: String,
-    tint: Color = MaterialTheme.colorScheme.primary,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary
 ) {
     Row(
         modifier = modifier,

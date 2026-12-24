@@ -118,7 +118,8 @@ class DependencyRepositoryImpl internal constructor(
             api.startDependencyRefresh(mapOf("type" to type))
         } catch (e: HttpException) {
             if (e.code() != 409) throw e
-            api.activeDependencyRefresh()
+            val existing = api.activeDependencyRefresh()
+            existing.copy(data = existing.data?.copy(resumed = true))
         }
     }.mapCatching { checkNotNull(it) { "复查任务已结束，请刷新列表" } }
 

@@ -4,16 +4,20 @@
 
 | 工具 | Scope | 风险 | 输出限制 |
 |---|---|---|---|
-| `server_status` | `STATUS_READ` | LOW_READ | 任务汇总、平台、CPU/内存、运行/排队数 |
-| `list_tasks` | `TASK_READ` | LOW_READ | 每页 1–100；不返回 command 或日志 |
+| `server_status` | `STATUS_READ` | LOW_READ | 任务汇总含今日停止数，CPU 可为小数，queued_count 为排队触发次数，queued_tasks 为排队任务数 |
+| `list_tasks` | `TASK_READ` | LOW_READ | 每页 1–100 条，含下次执行时间和排队设置，省略命令与日志 |
+| `list_task_triggers` | `TASK_READ` | LOW_READ | 按 task_id 查询，每页最多 25 条。有下一页时原样传回 before_time（毫秒）和 before_id（字符串） |
+| `list_task_instances` | `TASK_READ` | LOW_READ | 按 task_id 查询，每页最多 25 条。下一页使用数值 before_id，时间单位为秒 |
+| `get_task_daily_results` | `TASK_READ` | LOW_READ | 按 task_id 查询面板近七日的退出、记账及补录数据。两种统计口径应分别展示 |
 | `list_scripts` | `SCRIPT_READ` | LOW_READ | 最多 100 个文件/目录元数据；不读正文 |
 | `read_script` | `SCRIPT_READ` | SENSITIVE_READ | 相对路径；拒绝 `.`、`..`、绝对路径；最多 64 KiB；返回完整正文 SHA-256 与截断标志 |
 | `list_dependencies` | `DEPENDENCY_READ` | LOW_READ | 最多 100 条；不返回安装日志 |
+| `get_dependency_refresh` | `DEPENDENCY_READ` | LOW_READ | 可选 job_id（UUID），省略时查询当前账户的待复查任务。只查询状态，不触发新任务 |
 | `check_dependency` | `DEPENDENCY_READ` | LOW_READ | 精确匹配名称，可按类型过滤，返回是否存在及安装状态 |
 | `list_envs` | `ENV_READ_METADATA` | SENSITIVE_READ | 最多 100 条；`values_included=false`，每项 `value_masked=true` |
 | `list_logs` | `LOG_READ` | SENSITIVE_READ | 仅列举服务端日志树中的文件，最多 100 条，不返回正文 |
 | `read_log_tail` | `LOG_READ` | SENSITIVE_READ | 路径必须存在于日志树；最多 1000 行、64 KiB UTF-8 尾部 |
-| `get_task_log` | `LOG_READ` | SENSITIVE_READ | 正整数任务 ID；最多 1000 行、64 KiB UTF-8 尾部 |
+| `get_task_log` | `LOG_READ` | SENSITIVE_READ | task_id 必填，可指定 trigger_id 或 instance_id，二者互斥。最多返回末尾 1000 行和 64 KiB |
 
 ## 受控工具
 
@@ -22,8 +26,9 @@
 | `get_operation` | `STATUS_READ` | LOW_READ | 只能读取当前 Agent 自己的 Operation |
 | `create_script` | `SCRIPT_WRITE` | CONTROLLED_WRITE | 相对路径；UTF-8 正文最多 512 KiB；目标必须不存在 |
 | `update_script` | `SCRIPT_WRITE` | CONTROLLED_WRITE | 正文最多 512 KiB；必须提供 `expected_sha256`；不允许 force |
-| `run_task` | `TASK_EXECUTE` | EXECUTION | 单个正整数任务 ID；返回“已提交”而非伪造完成状态 |
-| `stop_task` | `TASK_EXECUTE` | EXECUTION | 只能停止明确的青龙任务 ID |
+| `run_task` | `TASK_EXECUTE` | EXECUTION | 单个正整数 id，查看 submitted、trigger_state 和可用的 trigger_id。未确认时先核对触发记录 |
+| `stop_task` | `TASK_EXECUTE` | EXECUTION | 指定 id 时停止该任务的全部执行，附带有效的 instance_id 时仅停止对应实例。实例已结束时返回 outcome=ended 和 stopped=false |
+| `refresh_dependencies` | `DEPENDENCY_WRITE` | EXECUTION | 只接受 nodejs 或 python3。已有复查任务时返回实际 job_id、job_state、type 和 resumed=true，此时 submitted=false |
 | `install_dependency` | `DEPENDENCY_WRITE` | EXECUTION | 类型仅 `nodejs` / `python3` / `linux`；已存在时拒绝并提示重装 |
 | `reinstall_dependency` | `DEPENDENCY_WRITE` | EXECUTION | 单个已存在依赖 ID |
 | `create_env` | `ENV_WRITE` | CONTROLLED_WRITE | value 最多 64 KiB；响应、Operation、审计均不回显 value |
@@ -32,6 +37,8 @@
 | `disable_env` | `ENV_WRITE` | CONTROLLED_WRITE | 单个已存在环境变量 ID |
 | `create_task` | `TASK_WRITE` | CONTROLLED_WRITE | 只接受客户端已经建模并校验的显式任务字段 |
 | `update_task` | `TASK_WRITE` | CONTROLLED_WRITE | 正整数 ID；按提供字段合并，至少提供一个可修改字段 |
+
+受控工具的 `state` 表示 MCP 操作状态。即使操作已成功返回，青龙任务仍可能排队或跳过，依赖复查也可能仍在运行。请分别查看 `trigger_state` 与 `job_state`。调用前后检测到账户变更时，客户端会拒绝返回业务数据。此时应先核实原账户的执行记录，避免重复提交。
 
 除 `get_operation` 外，每个受控工具都要求：
 

@@ -208,7 +208,9 @@ class KotlinSdkMcpServerEngine @Inject constructor(
                     if (!context.agent.scopes.containsAll(tool.definition.requiredScopes)) {
                         McpToolOutcome.Failure("SCOPE_DENIED", "This Agent is not allowed to use the tool")
                     } else {
-                        tool.definition.validateArguments(arguments) ?: tool.invoke(context, arguments)
+                        tool.definition.validateArguments(arguments) ?: httpSecurity.withActiveAccount(context) {
+                            tool.invoke(context, arguments)
+                        }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled

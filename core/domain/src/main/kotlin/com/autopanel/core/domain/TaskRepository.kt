@@ -20,7 +20,7 @@ interface TaskRepository {
     suspend fun deleteTasks(ids: List<Int>): Result<Unit>
     suspend fun runTasks(ids: List<Int>): Result<TaskSubmission>
     suspend fun previewSchedule(schedule: String): Result<SchedulePreview>
-    suspend fun taskTriggers(id: Int, before: TaskTrigger? = null): Result<List<TaskTrigger>>
+    suspend fun taskTriggers(id: Int, before: TriggerCursor? = null): Result<List<TaskTrigger>>
     suspend fun taskInstances(id: Int, before: Long? = null): Result<List<TaskInstance>>
     suspend fun taskDailyResults(id: Int): Result<List<TaskDailyResult>>
     suspend fun stopInstance(id: Int, instance: Long): Result<String>

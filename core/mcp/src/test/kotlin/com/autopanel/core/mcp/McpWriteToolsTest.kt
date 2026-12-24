@@ -1,12 +1,16 @@
 package com.autopanel.core.mcp
 
+import com.autopanel.core.domain.DependencyRepository
 import com.autopanel.core.domain.EnvRepository
-import com.autopanel.core.domain.ScriptRepository
 import com.autopanel.core.domain.ScriptDraft
+import com.autopanel.core.domain.ScriptRepository
 import com.autopanel.core.domain.TaskRepository
+import com.autopanel.core.model.DependencyRefresh
 import com.autopanel.core.model.ScriptFile
-import com.autopanel.core.model.TaskInfo
 import com.autopanel.core.model.TaskExtraSchedule
+import com.autopanel.core.model.TaskInfo
+import com.autopanel.core.model.TaskRunReceipt
+import com.autopanel.core.model.TaskSubmission
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -22,6 +26,67 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class McpWriteToolsTest {
+    @Test fun successfulOperationKeepsTheSkippedTriggerReceipt() = runBlocking {
+        val repository = mockk<TaskRepository>()
+        val task = TaskInfo(id = 42, name = "scheduled")
+        coEvery { repository.getTasks(any(), any(), any(), any()) } returns Result.success(listOf(task) to 1)
+        coEvery { repository.runTasks(listOf(42)) } returns Result.success(
+            TaskSubmission(listOf(42), listOf(TaskRunReceipt(42, "t42", "skipped", "overlap")))
+        )
+        val manager = WaitingOperationManager()
+        manager.decision = McpOperationDecision.Execute(manager.operation)
+        val result = RunTaskTool(repository, manager).invoke(writeToolContext(), buildJsonObject {
+            put("id", 42)
+            put("idempotency_key", "run-task-0001")
+        }) as McpToolOutcome.Success
+        val json = result.payload.toString()
+        assertTrue("\"state\":\"succeeded\"" in json)
+        assertTrue("\"trigger_state\":\"skipped\"" in json)
+        assertTrue("\"submitted\":false" in json)
+    }
+
+    @Test fun instanceStopRequiresConfirmationAndNeverFallsBackToStopAll() = runBlocking {
+        val repository = mockk<TaskRepository>()
+        val manager = WaitingOperationManager()
+        val tool = StopTaskTool(repository, manager)
+        fun args(instance: Long) = buildJsonObject {
+            put("id", 42)
+            put("idempotency_key", "stop-instance-0001")
+            put("instance_id", instance)
+        }
+        assertTrue(tool.invoke(writeToolContext(), args(0)) is McpToolOutcome.Failure)
+        tool.invoke(writeToolContext(), args(7))
+        coVerify(exactly = 0) { repository.stopInstance(any(), any()) }
+        manager.decision = McpOperationDecision.Execute(manager.operation)
+        coEvery { repository.stopInstance(42, 7) } returns Result.success("ended")
+        val result = tool.invoke(writeToolContext(), args(7)) as McpToolOutcome.Success
+        assertTrue("\"ok\":true" in result.payload.toString())
+        assertTrue("\"outcome\":\"ended\"" in result.payload.toString())
+        assertTrue("\"stopped\":false" in result.payload.toString())
+        coVerify(exactly = 0) { repository.stopTasks(any()) }
+    }
+
+    @Test fun dependencyRefreshRequiresConfirmationAndReportsConflicts() = runBlocking {
+        val repository = mockk<DependencyRepository>()
+        val manager = WaitingOperationManager()
+        val tool = RefreshDependenciesTool(repository, manager)
+        fun args(type: String) = buildJsonObject {
+            put("type", type)
+            put("idempotency_key", "recheck-deps-0001")
+        }
+        assertTrue(tool.invoke(writeToolContext(), args("linux")) is McpToolOutcome.Failure)
+        tool.invoke(writeToolContext(), args("nodejs"))
+        coVerify(exactly = 0) { repository.startRefresh(any()) }
+        manager.decision = McpOperationDecision.Execute(manager.operation)
+        coEvery { repository.startRefresh("nodejs") } returns
+            Result.success(DependencyRefresh("active", "python3", "running", resumed = true))
+        val result = tool.invoke(writeToolContext(), args("nodejs")) as McpToolOutcome.Success
+        assertTrue("\"submitted\":false" in result.payload.toString())
+        assertTrue("\"type\":\"python3\"" in result.payload.toString())
+        assertTrue("\"job_state\":\"running\"" in result.payload.toString())
+        assertTrue("\"state\":\"succeeded\"" in result.payload.toString())
+    }
+
     @Test
     fun `task update preserves metadata and rejects ambiguous replacement`() = runBlocking {
         val repository = mockk<TaskRepository>()
