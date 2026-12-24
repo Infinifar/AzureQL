@@ -19,6 +19,11 @@ interface TaskRepository {
     suspend fun updateTask(draft: TaskDraft): Result<Unit>
     suspend fun deleteTasks(ids: List<Int>): Result<Unit>
     suspend fun runTasks(ids: List<Int>): Result<TaskSubmission>
+    suspend fun previewSchedule(schedule: String): Result<SchedulePreview>
+    suspend fun taskTriggers(id: Int, before: TaskTrigger? = null): Result<List<TaskTrigger>>
+    suspend fun taskInstances(id: Int, before: Long? = null): Result<List<TaskInstance>>
+    suspend fun taskDailyResults(id: Int): Result<List<TaskDailyResult>>
+    suspend fun stopInstance(id: Int, instance: Long): Result<String>
     suspend fun stopTasks(ids: List<Int>): Result<Unit>
     suspend fun enableTasks(ids: List<Int>): Result<Unit>
     suspend fun disableTasks(ids: List<Int>): Result<Unit>
@@ -30,6 +35,7 @@ interface TaskRepository {
         id: Int,
         offset: Long? = null,
         limit: Int = 65_536,
-        tail: Boolean = false
+        tail: Boolean = false,
+        query: TaskLogQuery = TaskLogQuery()
     ): Result<TaskLogChunk>
 }

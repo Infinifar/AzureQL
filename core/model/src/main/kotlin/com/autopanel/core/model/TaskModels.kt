@@ -46,6 +46,10 @@ data class TaskInfo(
     @SerialName("task_before") val taskBefore: String? = null,
     @SerialName("task_after") val taskAfter: String? = null,
     @SerialName("allow_multiple_instances") val allowMultipleInstances: Int? = null,
+    val nextRunTime: Long? = null,
+    @SerialName("skip_if_pending") val skipIfPending: Boolean = false,
+    @SerialName("max_queue_wait") val maxQueueWait: Int = 0,
+    @SerialName("catchup_seconds") val catchupSeconds: Int = 0,
     @SerialName("work_dir") val workDir: String? = null,
     @SerialName("createdAt") val createdAt: String? = null,
     @SerialName("updatedAt") val updatedAt: String? = null
@@ -87,7 +91,11 @@ data class TaskLogResponse(
     val offset: Long = 0,
     @SerialName("nextOffset") val nextOffset: Long = 0,
     val total: Long = 0,
-    val truncated: Boolean = false
+    val truncated: Boolean = false,
+    val triggerId: String? = null,
+    val logPath: String? = null,
+    val cursor: String? = null,
+    val reset: Boolean = false
 )
 
 /** A bounded or incremental task-log payload with the server cursor preserved. */
@@ -97,7 +105,11 @@ data class TaskLogChunk(
     val nextOffset: Long,
     val total: Long,
     val truncated: Boolean,
-    val logStatus: String? = null
+    val logStatus: String? = null,
+    val triggerId: String? = null,
+    val logPath: String? = null,
+    val cursor: String? = null,
+    val reset: Boolean = false
 )
 
 @Serializable(with = TaskExtraScheduleSerializer::class)
@@ -158,7 +170,10 @@ data class TaskDraft(
     val logName: String = "",
     val workDir: String = "",
     val taskBefore: String = "",
-    val taskAfter: String = ""
+    val taskAfter: String = "",
+    val skipIfPending: Boolean = false,
+    val maxQueueWait: Int = 0,
+    val catchupSeconds: Int = 0
 )
 
 fun TaskInfo.toDraft(): TaskDraft = TaskDraft(
@@ -173,7 +188,10 @@ fun TaskInfo.toDraft(): TaskDraft = TaskDraft(
     logName = logName.orEmpty(),
     workDir = workDir.orEmpty(),
     taskBefore = taskBefore.orEmpty(),
-    taskAfter = taskAfter.orEmpty()
+    taskAfter = taskAfter.orEmpty(),
+    skipIfPending = skipIfPending,
+    maxQueueWait = maxQueueWait,
+    catchupSeconds = catchupSeconds
 )
 
 /** 创建任务请求体（POST /api/crons） */
@@ -188,7 +206,10 @@ data class TaskCreateRequest(
     @SerialName("task_after") val taskAfter: String,
     @SerialName("log_name") val logName: String,
     @SerialName("allow_multiple_instances") val allowMultipleInstances: Int,
-    @SerialName("work_dir") val workDir: String
+    @SerialName("work_dir") val workDir: String,
+    @SerialName("skip_if_pending") val skipIfPending: Boolean,
+    @SerialName("max_queue_wait") val maxQueueWait: Int,
+    @SerialName("catchup_seconds") val catchupSeconds: Int
 )
 
 /** 更新任务请求体（PUT /api/crons） */
@@ -204,5 +225,8 @@ data class TaskUpdateRequest(
     @SerialName("task_after") val taskAfter: String,
     @SerialName("log_name") val logName: String,
     @SerialName("allow_multiple_instances") val allowMultipleInstances: Int,
-    @SerialName("work_dir") val workDir: String
+    @SerialName("work_dir") val workDir: String,
+    @SerialName("skip_if_pending") val skipIfPending: Boolean,
+    @SerialName("max_queue_wait") val maxQueueWait: Int,
+    @SerialName("catchup_seconds") val catchupSeconds: Int
 )

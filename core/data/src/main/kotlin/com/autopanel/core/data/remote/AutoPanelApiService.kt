@@ -169,6 +169,25 @@ interface AutoPanelApiService {
     @PUT("api/crons/run")
     suspend fun runTasks(@Body ids: List<Int>): ApiResponse<List<TaskRunReceipt>>
 
+    @GET("api/crons/preview")
+    suspend fun previewSchedule(@Query("schedule") schedule: String): ApiResponse<SchedulePreview>
+
+    @GET("api/crons/{id}/triggers?withQueueWait=true&limit=26")
+    suspend fun taskTriggers(
+        @Path("id") id: Int,
+        @Query("beforeTime") beforeTime: Long?,
+        @Query("beforeId") beforeId: String?
+    ): ApiResponse<List<TaskTrigger>>
+
+    @GET("api/crons/{id}/instances?paged=true&limit=26")
+    suspend fun taskInstances(@Path("id") id: Int, @Query("before") before: Long?): ApiResponse<List<TaskInstance>>
+
+    @GET("api/crons/{id}/daily-results")
+    suspend fun taskDailyResults(@Path("id") id: Int): ApiResponse<List<TaskDailyResult>>
+
+    @POST("api/crons/{id}/instances/{instance}/stop")
+    suspend fun stopInstance(@Path("id") id: Int, @Path("instance") instance: Long): ApiResponse<JsonObject>
+
     @PUT("api/crons/stop")
     suspend fun stopTasks(@Body ids: List<Int>): ApiResponse<Unit>
 
@@ -192,7 +211,12 @@ interface AutoPanelApiService {
         @Path("id") id: Int,
         @Query("offset") offset: Long? = null,
         @Query("limit") limit: Int = 65_536,
-        @Query("tail") tail: Boolean = false
+        @Query("tail") tail: Boolean = false,
+        @Query("triggerId") triggerId: String? = null,
+        @Query("instanceId") instanceId: Long? = null,
+        @Query("previousPath") previousPath: String? = null,
+        @Query("cursor") cursor: String? = null,
+        @Query("follow") follow: Boolean = true
     ): TaskLogResponse
 
     // ── Environments ──

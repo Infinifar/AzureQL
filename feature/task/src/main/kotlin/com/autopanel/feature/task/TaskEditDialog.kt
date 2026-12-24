@@ -26,6 +26,12 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import com.autopanel.core.model.SchedulePreview
+import kotlinx.coroutines.delay
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,14 +55,19 @@ fun TaskEditDialog(
     error: String?,
     onDismiss: () -> Unit,
     onSubmit: (TaskDraft) -> Unit,
+    preview: suspend (String) -> Result<SchedulePreview>,
     onOpenScript: (String) -> Unit = {}
 ) {
     var draft by remember(task) { mutableStateOf(task?.toDraft() ?: TaskDraft()) }
+    var maximum by remember(task) { mutableStateOf(draft.maxQueueWait.toString()) }
+    var catchup by remember(task) { mutableStateOf(draft.catchupSeconds.toString()) }
+    val maxSeconds = maximum.toIntOrNull() ?: 0
+    val catchupSeconds = catchup.toIntOrNull() ?: 0
     var labelInput by remember(task) { mutableStateOf("") }
     val beforeHasTaskCommand = containsTaskCommand(draft.taskBefore)
     val afterHasTaskCommand = containsTaskCommand(draft.taskAfter)
     val resolvedScriptPath = resolveTaskScriptPath(draft.command)
-    val canSubmit = draft.name.isNotBlank() &&
+    val canSubmit = maxSeconds <= 86400 && catchupSeconds <= 86400 && draft.name.isNotBlank() &&
         draft.command.isNotBlank() &&
         (draft.scheduleType != TaskScheduleType.NORMAL || draft.schedule.isNotBlank()) &&
         draft.extraSchedules.none { it.schedule.isBlank() } &&
@@ -148,6 +159,7 @@ fun TaskEditDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    SchedulePreviewText(draft.schedule.trim(), preview)
                     draft.extraSchedules.forEachIndexed { index, schedule ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -242,6 +254,14 @@ fun TaskEditDialog(
                     )
                 }
 
+                FilterChip(
+                    selected = draft.skipIfPending,
+                    onClick = { draft = draft.copy(skipIfPending = !draft.skipIfPending) },
+                    label = { Text(localizedText("排队或运行时跳过重复触发", "Skip if queued or running")) }
+                )
+                SecondsField(localizedText("最长排队时间", "Max queue wait"), maximum) { maximum = it }
+                SecondsField(localizedText("重启补跑回看时长", "Restart catch-up"), catchup) { catchup = it }
+
                 OutlinedTextField(
                     value = draft.logName,
                     onValueChange = { draft = draft.copy(logName = it) },
@@ -297,7 +317,7 @@ fun TaskEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSubmit(draft) }, enabled = canSubmit) {
+            TextButton(onClick = { onSubmit(draft.copy(maxQueueWait = maxSeconds, catchupSeconds = catchupSeconds)) }, enabled = canSubmit) {
                 Text(localizedText("保存", "Save"))
             }
         },
@@ -336,5 +356,41 @@ private fun ScheduleTypeSelector(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SecondsField(label: String, value: String, change: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { if (it.length <= 5 && it.all { c -> c in '0'..'9' }) change(it) },
+        label = { Text(label) },
+        isError = (value.toIntOrNull() ?: 0) > 86400,
+        supportingText = { Text(localizedText("0–86400 秒，0 表示关闭", "0–86400 seconds, 0 disables")) },
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun SchedulePreviewText(schedule: String, preview: suspend (String) -> Result<SchedulePreview>) {
+    if (schedule.isBlank()) return
+    val result by produceState<Result<SchedulePreview>?>(null, schedule) {
+        value = null
+        delay(550)
+        value = preview(schedule)
+    }
+    val data = result?.getOrNull()
+    if (data != null) {
+        val zone = runCatching { ZoneId.of(data.timezone) }.getOrDefault(ZoneId.of("UTC"))
+        val formatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss").withZone(zone)
+        Text(
+            localizedText("主规则预览", "Main schedule") + " · $zone\n" +
+                data.times.joinToString(" · ") { formatter.format(Instant.ofEpochMilli(it)) },
+            style = MaterialTheme.typography.bodySmall
+        )
+    } else if (result != null) {
+        Text(localizedText("无法预览，请检查定时规则", "Preview unavailable. Check the schedule."))
     }
 }

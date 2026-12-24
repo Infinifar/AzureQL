@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PushPin
@@ -28,34 +29,15 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.cronutils.model.CronType
-import com.cronutils.model.definition.CronDefinitionBuilder
-import com.cronutils.model.time.ExecutionTime
-import com.cronutils.parser.CronParser
 import com.autopanel.core.model.TaskInfo
 import com.autopanel.core.model.TaskStatus
 import com.autopanel.core.ui.i18n.localizedText
-import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
-private val cronParser5 = CronParser(CronDefinitionBuilder.instanceDefinitionFor(CronType.CRON4J))
-private val cronParser6 = CronParser(CronDefinitionBuilder.instanceDefinitionFor(CronType.SPRING))
 private fun dateTimeFormatter(locale: Locale): DateTimeFormatter =
     DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale)
-
-fun nextExecutionTime(schedule: String?, locale: Locale = Locale.getDefault()): String {
-    if (schedule.isNullOrBlank()) return "--"
-    return try {
-        val parts = schedule.trim().split(" ")
-        val parser = if (parts.size == 6) cronParser6 else if (parts.size == 5) cronParser5 else return "--"
-        val exec = ExecutionTime.forCron(parser.parse(schedule))
-        exec.nextExecution(ZonedDateTime.now())
-            .map { it.format(dateTimeFormatter(locale)) }
-            .orElse("--")
-    } catch (_: Exception) { "--" }
-}
 
 fun formatRunningTime(seconds: Long?): String {
     if (seconds == null || seconds <= 0) return "--"
@@ -84,6 +66,7 @@ fun TaskItem(
     onToggleSelection: () -> Unit,
     onRun: () -> Unit,
     onStop: () -> Unit,
+    onHistory: () -> Unit,
     onTogglePin: () -> Unit,
     onClickTitle: () -> Unit,
     onLongPressTitle: () -> Unit,
@@ -191,8 +174,8 @@ fun TaskItem(
                 )
                 Text(
                     localizedText(
-                        "下次执行: ${nextExecutionTime(task.schedule, locale)}",
-                        "Next run: ${nextExecutionTime(task.schedule, locale)}"
+                        "下次执行: ${formatTimestamp(task.nextRunTime?.div(1000), locale)}",
+                        "Next run: ${formatTimestamp(task.nextRunTime?.div(1000), locale)}"
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -201,6 +184,9 @@ fun TaskItem(
 
             // 播放/暂停按钮 - 非批量模式下显示
             if (!isBatchMode) {
+                IconButton(onClick = onHistory) {
+                    Icon(Icons.Default.History, contentDescription = localizedText("执行记录", "Execution history"))
+                }
                 IconButton(onClick = onTogglePin) {
                     Icon(
                         Icons.Default.PushPin,

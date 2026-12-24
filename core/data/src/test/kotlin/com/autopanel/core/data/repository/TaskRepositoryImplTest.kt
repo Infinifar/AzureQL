@@ -55,6 +55,23 @@ class TaskRepositoryImplTest {
         coVerify(exactly = 2) { api.runTasks(ids) }
     }
 
+    @Test fun updatesPreserveOrExplicitlyClearQueuePolicy() = runTest {
+        val task = Json.decodeFromString<TaskInfo>(
+            """{"id":8,"skip_if_pending":true,"max_queue_wait":30,"catchup_seconds":60}"""
+        )
+        val sent = slot<TaskUpdateRequest>()
+        coEvery { api.updateTask(capture(sent)) } returns ApiResponse(code = 200, data = task)
+        repository.updateTask(task.toDraft()).getOrThrow()
+        assertTrue(sent.captured.skipIfPending)
+        assertEquals(30, sent.captured.maxQueueWait)
+        assertEquals(60, sent.captured.catchupSeconds)
+        repository.updateTask(task.toDraft().copy(skipIfPending = false, maxQueueWait = 0, catchupSeconds = 0)).getOrThrow()
+        val json = Json.parseToJsonElement(Json.encodeToString(sent.captured)).jsonObject
+        assertEquals(JsonPrimitive(false), json["skip_if_pending"])
+        assertEquals(JsonPrimitive(0), json["max_queue_wait"])
+        assertEquals(JsonPrimitive(0), json["catchup_seconds"])
+    }
+
     @Test
     fun `updating a task preserves all extra schedule fields`() = runTest {
         val task = Json.decodeFromString<TaskInfo>("""{"id":8,"name":"daily","command":"task test.py","schedule":"@daily","extra_schedules":[{"schedule":"0 2 * * *","remarks":"keep","custom":{"n":2}}]}""")

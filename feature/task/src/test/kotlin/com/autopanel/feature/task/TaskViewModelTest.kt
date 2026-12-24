@@ -6,6 +6,7 @@ import com.autopanel.core.model.TaskDraft
 import com.autopanel.core.model.TaskExtraSchedule
 import com.autopanel.core.model.TaskInfo
 import com.autopanel.core.model.TaskLogChunk
+import com.autopanel.core.model.TaskLogQuery
 import com.autopanel.core.model.TaskScheduleType
 import com.autopanel.core.model.TaskStatus
 import io.mockk.coEvery
@@ -42,6 +43,34 @@ class TaskViewModelTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun singleInstanceFollowsCursorAndStopsOnItsOwnTerminalChunk() = runTest(dispatcher) {
+        val task = TaskInfo(id = 7, status = 0.0)
+        val target = TaskLogQuery(instanceId = 12)
+        coEvery { repository.getTasks(any(), any(), any(), any()) } returns Result.success(listOf(task) to 1)
+        coEvery { repository.getTaskLogChunk(7, null, 65536, true, target) } returns Result.success(
+            TaskLogChunk("old", 0, 3, 3, false, "running", logPath = "log", cursor = "a")
+        )
+        coEvery {
+            repository.getTaskLogChunk(7, 3, 65536, false, target.copy(previousPath = "log", cursor = "a"))
+        } returns Result.success(TaskLogChunk("new", 3, 6, 6, false, "completed", logPath = "log", reset = true))
+        val vm = TaskViewModel(repository, context)
+        vm.showLog(task, target)
+        advanceUntilIdle()
+        assertEquals("new", vm.uiState.value.logContent)
+        assertFalse(vm.uiState.value.logStreaming)
+        coVerify(exactly = 0) { repository.getTask(7) }
+    }
+
+    @Test
+    fun onlyExplicitLogTargetsStayBoundWhenLogRotates() {
+        val original = TaskLogChunk("", 0, 0, 0, false, "running", triggerId = "a")
+        val current = TaskLogQuery().advance(original.copy(logPath = "current", cursor = "tail"))
+        assertEquals(TaskLogQuery(previousPath = "current", cursor = "tail"), current)
+        val query = TaskLogQuery(triggerId = "a").advance(original)
+        assertEquals("a", query.advance(original.copy(triggerId = "b", logPath = "new")).triggerId)
     }
 
     @Test
@@ -288,7 +317,7 @@ class TaskViewModelTest {
     }
 
     @Test
-    fun `empty live log page preserves text and updates truncation`() = runTest(dispatcher) {
+    fun `empty EOF poll does not mark a complete log as truncated`() = runTest(dispatcher) {
         val runningTask = TaskInfo(id = 7, status = 0.0)
         coEvery { repository.getTasks(any(), any(), any(), any()) } returns
             Result.success(listOf(runningTask) to 1)
@@ -306,7 +335,7 @@ class TaskViewModelTest {
         runCurrent()
 
         assertEquals("start\n", viewModel.uiState.value.logContent)
-        assertTrue(viewModel.uiState.value.logTruncated)
+        assertFalse(viewModel.uiState.value.logTruncated)
         assertTrue(viewModel.uiState.value.logStreaming)
         viewModel.dismissLog()
     }

@@ -39,7 +39,6 @@ dependencies {
     implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
-    implementation("com.cronutils:cron-utils:9.2.1")
 
     testImplementation(libs.junit)
     testImplementation(libs.mockk)

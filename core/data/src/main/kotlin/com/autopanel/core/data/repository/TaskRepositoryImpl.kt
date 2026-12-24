@@ -10,6 +10,9 @@ import javax.net.ssl.SSLPeerUnverifiedException
 import com.autopanel.core.data.remote.AutoPanelApiService
 import com.autopanel.core.data.cache.ResponseCache
 import com.autopanel.core.domain.TaskRepository
+import com.autopanel.core.model.ApiResponse
+import com.autopanel.core.model.TaskTrigger
+import com.autopanel.core.model.TaskLogQuery
 import com.autopanel.core.model.TaskSubmission
 import com.autopanel.core.model.TaskCreateRequest
 import com.autopanel.core.model.TaskDraft
@@ -129,6 +132,32 @@ class TaskRepositoryImpl @Inject constructor(
     } finally {
         responseCache.invalidate(ResponseCache.TASKS_PREFIX)
     }
+    override suspend fun previewSchedule(schedule: String) = read { api.previewSchedule(schedule) }
+
+    override suspend fun taskTriggers(id: Int, before: TaskTrigger?) =
+        read { api.taskTriggers(id, before?.observedAt, before?.id) }
+
+    override suspend fun taskInstances(id: Int, before: Long?) = read { api.taskInstances(id, before) }
+
+    override suspend fun taskDailyResults(id: Int) = read { api.taskDailyResults(id) }
+
+    override suspend fun stopInstance(id: Int, instance: Long): Result<String> =
+        read { api.stopInstance(id, instance) }.map { data ->
+            responseCache.invalidate(ResponseCache.TASKS_PREFIX)
+            (data["outcome"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        }
+
+    private suspend fun <T : Any> read(call: suspend () -> ApiResponse<T>): Result<T> = try {
+        val response = call()
+        val data = response.data
+        if (response.code == 200 && data != null) Result.success(data)
+        else Result.failure(Exception(response.message ?: "操作失败"))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
     override suspend fun stopTasks(ids: List<Int>) = apiCall { api.stopTasks(ids) }
     override suspend fun enableTasks(ids: List<Int>) = apiCall { api.enableTasks(ids) }
     override suspend fun disableTasks(ids: List<Int>) = apiCall { api.disableTasks(ids) }
@@ -168,14 +197,19 @@ class TaskRepositoryImpl @Inject constructor(
         id: Int,
         offset: Long?,
         limit: Int,
-        tail: Boolean
+        tail: Boolean,
+        query: TaskLogQuery
     ): Result<TaskLogChunk> {
         return try {
             val response = api.getTaskLogChunk(
                 id = id,
                 offset = offset,
                 limit = limit.coerceIn(1, 1024 * 1024),
-                tail = tail
+                tail = tail,
+                triggerId = query.triggerId,
+                instanceId = query.instanceId,
+                previousPath = query.previousPath,
+                cursor = query.cursor
             )
             if (response.code == 200) {
                 val content = response.content.ifEmpty { response.data }
@@ -186,6 +220,10 @@ class TaskRepositoryImpl @Inject constructor(
                         nextOffset = response.nextOffset,
                         total = response.total,
                         truncated = response.truncated,
+                        logPath = response.logPath,
+                        triggerId = response.triggerId,
+                        cursor = response.cursor,
+                        reset = response.reset,
                         logStatus = (response.logStatus as? JsonPrimitive)?.contentOrNull
                     )
                 )
@@ -262,7 +300,10 @@ private fun TaskDraft.toCreateRequest() = TaskCreateRequest(
     taskAfter = taskAfter,
     logName = logName,
     allowMultipleInstances = if (allowMultipleInstances) 1 else 0,
-    workDir = workDir
+    workDir = workDir,
+    skipIfPending = skipIfPending,
+    maxQueueWait = maxQueueWait,
+    catchupSeconds = catchupSeconds
 )
 
 private fun TaskDraft.toUpdateRequest() = TaskUpdateRequest(
@@ -276,5 +317,8 @@ private fun TaskDraft.toUpdateRequest() = TaskUpdateRequest(
     taskAfter = taskAfter,
     logName = logName,
     allowMultipleInstances = if (allowMultipleInstances) 1 else 0,
-    workDir = workDir
+    workDir = workDir,
+    skipIfPending = skipIfPending,
+    maxQueueWait = maxQueueWait,
+    catchupSeconds = catchupSeconds
 )

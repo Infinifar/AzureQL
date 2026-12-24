@@ -55,6 +55,10 @@ private val englishTransientPluralRules = listOf(
 )
 
 private val messageReplacements = listOf(
+    "实例已经结束" to "Instance already ended",
+    "已停止该实例" to "Instance stopped",
+    "停止实例失败，请刷新执行记录" to "Could not stop instance. Refresh execution history.",
+    "时间范围为 0–86400 秒" to "Enter 0–86400 seconds",
     "任务已加入队列" to "Task queued",
     "任务正在运行，已跳过本次触发" to "Already running, skipped this trigger",
     "已排队 " to "Queued ",

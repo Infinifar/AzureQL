@@ -123,6 +123,8 @@ fun TaskScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val currentEnglishUi by rememberUpdatedState(isEnglishUi())
     var showMenu by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf<com.autopanel.core.model.TaskInfo?>(null) }
+    var stopping by remember { mutableStateOf<List<Int>>(emptyList()) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     var showLabelManager by remember { mutableStateOf(false) }
 
@@ -200,12 +202,37 @@ fun TaskScreen(
         )
     }
 
+    history?.let { task ->
+        ExecutionHistory(task, viewModel, onDismiss = { history = null })
+    }
+    if (stopping.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { stopping = emptyList() },
+            title = { Text(localizedText("停止全部实例？", "Stop all instances?")) },
+            text = {
+                Text(localizedText(
+                    "将停止所选任务的全部运行实例并取消排队。如需只停止一个实例，请打开执行记录。",
+                    "Stops all runs and cancels queued triggers of selected tasks. To stop just one, open execution history."
+                ))
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.batchStop(stopping); stopping = emptyList() }) {
+                    Text(localizedText("全部停止", "Stop all"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { stopping = emptyList() }) { Text(localizedText("取消", "Cancel")) }
+            }
+        )
+    }
+
     if (state.showEditDialog) {
         TaskEditDialog(
             task = state.editingTask,
             error = state.editError,
             onDismiss = viewModel::dismissEditDialog,
             onSubmit = viewModel::submitEdit,
+            preview = viewModel::previewSchedule,
             onOpenScript = { path ->
                 viewModel.dismissEditDialog()
                 onOpenScript(path)
@@ -224,7 +251,7 @@ fun TaskScreen(
                     onBack = viewModel::toggleBatchMode,
                     onSelectAll = viewModel::selectAll,
                     onRun = viewModel::batchRunSelected,
-                    onStop = viewModel::batchStopSelected,
+                    onStop = { stopping = state.selectedIds.toList() },
                     onEnable = viewModel::batchEnableSelected,
                     onDisable = viewModel::batchDisableSelected,
                     onPin = viewModel::batchPinSelected,
@@ -321,7 +348,8 @@ fun TaskScreen(
                             isSelected = task.id?.let { state.selectedIds.contains(it) } ?: false,
                             onToggleSelection = { task.id?.let { viewModel.toggleSelection(it) } },
                             onRun = { viewModel.runTask(task) },
-                            onStop = { viewModel.stopTask(task) },
+                            onStop = { stopping = listOfNotNull(task.id) },
+                            onHistory = { history = task },
                             onTogglePin = { viewModel.togglePin(task) },
                             onClickTitle = { viewModel.showLog(task) },
                             onLongPressTitle = { },
@@ -483,8 +511,8 @@ private fun TaskLogOverlay(
                     } else if (logTruncated) {
                         Text(
                             localizedText(
-                                "仅显示最新 256 KiB；服务端原始内容未被改写",
-                                "Showing the latest 256 KiB; server content is unchanged"
+                                "仅显示日志末尾，服务端保留完整内容",
+                                "Showing the end of the log. The server retains the full file."
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

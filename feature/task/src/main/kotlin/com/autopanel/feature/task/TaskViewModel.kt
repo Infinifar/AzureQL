@@ -8,6 +8,8 @@ import com.autopanel.core.domain.TaskRepository
 import com.autopanel.core.model.TaskDraft
 import com.autopanel.core.model.TaskInfo
 import com.autopanel.core.model.TaskLogChunk
+import com.autopanel.core.model.TaskLogQuery
+import com.autopanel.core.model.TaskTrigger
 import com.autopanel.core.model.boundedUtf8Tail
 import com.autopanel.core.model.TaskScheduleType
 import com.autopanel.core.model.TaskStatus
@@ -55,6 +57,7 @@ class TaskViewModel @Inject constructor(
     private var pendingDraft: TaskDraft? = null
     private var refreshJob: Job? = null
     private var logJob: Job? = null
+    private val lastSubmissions = mutableMapOf<Int, String>()
 
     init { loadTasks() }
 
@@ -342,6 +345,8 @@ class TaskViewModel @Inject constructor(
 
     fun batchRun(ids: List<Int>) = batchOp(ids) { selected ->
         taskRepo.runTasks(selected).onSuccess { result ->
+            selected.forEach(lastSubmissions::remove)
+            result.receipts.filter { it.queued }.forEach { lastSubmissions[it.taskId] = it.triggerId }
             val receipt = result.receipts.singleOrNull()
             val message = when {
                 result.unknown > 0 -> "已排队 ${result.queued}，已跳过 ${result.skipped}，未确认 ${result.unknown}，请先核对触发记录"
@@ -511,7 +516,24 @@ class TaskViewModel @Inject constructor(
         }
     }
 
-    fun showLog(task: TaskInfo) {
+    suspend fun previewSchedule(schedule: String) = taskRepo.previewSchedule(schedule)
+    suspend fun triggers(id: Int, before: TaskTrigger?) = taskRepo.taskTriggers(id, before)
+    suspend fun instances(id: Int, before: Long?) = taskRepo.taskInstances(id, before)
+    suspend fun dailyResults(id: Int) = taskRepo.taskDailyResults(id)
+    fun lastSubmission(id: Int) = lastSubmissions[id]
+
+    fun stopInstance(id: Int, instance: Long) {
+        viewModelScope.launch {
+            val message = taskRepo.stopInstance(id, instance).fold(
+                onSuccess = { if (it == "ended") "实例已经结束" else "已停止该实例" },
+                onFailure = { "停止实例失败，请刷新执行记录" }
+            )
+            _events.trySend(TaskEvent.Message(message))
+            loadTasks(1)
+        }
+    }
+
+    fun showLog(task: TaskInfo, target: TaskLogQuery = TaskLogQuery()) {
         val id = task.id ?: return
         logJob?.cancel()
         val initiallyStreaming = task.statusCode == TaskStatus.RUNNING ||
@@ -527,7 +549,7 @@ class TaskViewModel @Inject constructor(
             )
         }
         logJob = viewModelScope.launch {
-            streamTaskLog(id, initiallyStreaming)
+            streamTaskLog(id, initiallyStreaming, target)
         }
     }
 
@@ -539,7 +561,8 @@ class TaskViewModel @Inject constructor(
         _uiState.update { it.copy(showLogSheet = false, logStreaming = false) }
     }
 
-    private suspend fun streamTaskLog(id: Int, initiallyStreaming: Boolean) {
+    private suspend fun streamTaskLog(id: Int, initiallyStreaming: Boolean, target: TaskLogQuery) {
+        var query = target
         var firstRequest = true
         var nextOffset: Long? = null
         var renderedContent = ""
@@ -554,25 +577,34 @@ class TaskViewModel @Inject constructor(
                 id = id,
                 offset = requestedOffset,
                 limit = TASK_LOG_CHUNK_BYTES,
-                tail = firstRequest
+                tail = firstRequest,
+                query = query
             )
+            if (!isActiveLog(id)) return
             result
                 .onSuccess { chunk ->
                     chunkSucceeded = true
-                    if (!taskActive && chunk.logStatus.isRunningLogStatus()) {
+                    val previous = query
+                    query = query.advance(chunk)
+                    if (query.targeted) {
+                        taskActive = chunk.logStatus.isRunningLogStatus()
+                    } else if (chunk.logStatus.isRunningLogStatus()) {
                         taskActive = true
                     }
-                    val replaceContent = firstRequest || shouldResetLog(nextOffset, chunk)
+                    val pathChanged = previous.previousPath != null && chunk.logPath != previous.previousPath
+                    val replaceContent = firstRequest || chunk.reset || pathChanged || shouldResetLog(nextOffset, chunk)
                     if (replaceContent || chunk.content.isNotEmpty()) {
                         val combined = if (replaceContent) chunk.content else renderedContent + chunk.content
                         val window = combined.boundedUtf8Tail()
                         renderedContent = window.content
                         renderedTruncated = (!replaceContent && renderedTruncated) || window.truncated
                     }
-                    renderedTruncated = renderedTruncated || chunk.truncated
+                    // QingLong marks *every* non-zero offset truncated, including empty EOF polls.
+                    // The visible tail lost its prefix only on an initial/rotated read or a local trim.
+                    renderedTruncated = renderedTruncated || (replaceContent && chunk.offset > 0)
                     nextOffset = chunk.nextOffset
                     drainRemaining = chunk.nextOffset < chunk.total &&
-                        (requestedOffset == null || chunk.nextOffset > requestedOffset)
+                        (replaceContent || requestedOffset == null || chunk.nextOffset > requestedOffset)
                     _uiState.update { state ->
                         if (state.logTaskId != id) state else state.copy(
                             logContent = renderedContent,
@@ -584,6 +616,7 @@ class TaskViewModel @Inject constructor(
                     }
                 }
                 .onFailure { error ->
+                    if (query.targeted) taskActive = false
                     _uiState.update { state ->
                         if (state.logTaskId != id) state else state.copy(
                             logError = error.message ?: "未知错误",
@@ -596,6 +629,8 @@ class TaskViewModel @Inject constructor(
             firstRequest = false
             if (taskActive) {
                 delay(TASK_LOG_POLL_MS)
+                // Instance/trigger status is authoritative. Another overlapping run may still be live.
+                if (query.targeted) continue
                 taskRepo.getTask(id)
                     .onSuccess { latest ->
                         taskActive = latest.statusCode == TaskStatus.RUNNING ||
@@ -618,6 +653,8 @@ class TaskViewModel @Inject constructor(
             }
             if (!chunkSucceeded || !drainRemaining) break
         }
+        if (!isActiveLog(id)) return
+        if (query.targeted && initiallyStreaming && !taskActive) loadTasks(1)
         _uiState.update { state ->
             if (state.logTaskId != id) state else state.copy(logStreaming = false)
         }
@@ -632,7 +669,7 @@ class TaskViewModel @Inject constructor(
             (chunk.offset < previousOffset || chunk.total < previousOffset)
 
     private fun String?.isRunningLogStatus(): Boolean = when (this?.lowercase()) {
-        "running", "queued", "0", "0.0", "0.5" -> true
+        "running", "queued", "0", "0.0", "0.5", "3" -> true
         else -> false
     }
 
@@ -718,6 +755,7 @@ private fun validateTaskDraft(draft: TaskDraft): String? = when {
     draft.scheduleType == TaskScheduleType.NORMAL && draft.schedule.isBlank() -> "请输入定时规则"
     draft.extraSchedules.any { it.schedule.isBlank() } ->
         "请填写或删除空的附加定时规则"
+    draft.maxQueueWait !in 0..86400 || draft.catchupSeconds !in 0..86400 -> "时间范围为 0–86400 秒"
     draft.logName.length > 100 -> "日志名称不能超过 100 个字符"
     containsTaskCommand(draft.taskBefore) -> "执行前不能包含 task 命令"
     containsTaskCommand(draft.taskAfter) -> "执行后不能包含 task 命令"
