@@ -15,8 +15,14 @@
 - Debug APK 构建；
 - 全量 `testDebugUnitTest`；
 - Android Lint；
-- Backup、Log、Settings 三组 Compose AndroidTest 源码编译；
+- 所有含 Android 测试源码的 feature 模块的 AndroidTest 编译；
 - Debug APK、JUnit XML、测试报告和 Lint HTML 保存 14 天。
+
+GitHub 和 GitLab 均通过 `scripts/check.sh` 执行以上验证。该脚本把额外参数传给两次 Gradle 调用，
+例如本地依赖齐全时可用 `scripts/check.sh --offline`。只检查测试模块配置时，运行
+`scripts/check-fast.sh` 可查看实际编译任务，离线即可运行，无需 Android SDK。
+它按 `feature/*/src/androidTest` 发现模块，检查模块注册、测试源码、运行器和 Compose 测试依赖。
+编译通过只证明测试源码可构建，模拟器与真机的运行结果需单列。
 
 `build_release` 在默认分支和 tag 自动执行，其他分支可手动执行：
 

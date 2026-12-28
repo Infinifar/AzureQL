@@ -38,8 +38,7 @@ verify_debug:
   stage: verify
   script:
     - ./gradlew --version
-    - ./gradlew :app:assembleDebug testDebugUnitTest lintDebug --max-workers=1 --console=plain --no-scan
-    - ./gradlew :feature:backup:compileDebugAndroidTestKotlin :feature:log:compileDebugAndroidTestKotlin :feature:settings:compileDebugAndroidTestKotlin --max-workers=1 --console=plain --no-scan
+    - scripts/check.sh --max-workers=1 --console=plain --no-scan
     - apk="$(find app/build/outputs/apk/debug -maxdepth 1 -name 'AzureQL-*-debug.apk' -print -quit)"; test -n "$apk"
   artifacts:
     name: "AzureQL-debug-${CI_COMMIT_SHORT_SHA}"

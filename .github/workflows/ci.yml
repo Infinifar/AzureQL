@@ -41,14 +41,8 @@ jobs:
       - name: Verify wrapper
         uses: gradle/actions/wrapper-validation@v6
 
-      - name: Build and test
-        run: ./gradlew :app:assembleDebug testDebugUnitTest lintDebug
-
-      - name: Compile Compose UI tests
-        run: >-
-          ./gradlew :feature:backup:compileDebugAndroidTestKotlin :feature:log:compileDebugAndroidTestKotlin
-          :feature:settings:compileDebugAndroidTestKotlin :feature:env:compileDebugAndroidTestKotlin
-          :feature:dependency:compileDebugAndroidTestKotlin :feature:mcp:compileDebugAndroidTestKotlin
+      - name: Build, unit test, lint and compile Compose UI tests
+        run: scripts/check.sh
 
       - name: Report APK size
         shell: bash
