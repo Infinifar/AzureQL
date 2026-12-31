@@ -151,7 +151,7 @@ class McpWriteToolsTest {
     }
 
     @Test
-    fun `create environment rejects names outside QingLong 2_23 contract`() = runBlocking {
+    fun `create environment rejects names containing spaces before writing`() = runBlocking {
         val repository = mockk<EnvRepository>(relaxed = true)
         val outcome = CreateEnvTool(repository, WaitingOperationManager()).invoke(
             writeToolContext(),

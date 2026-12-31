@@ -9,7 +9,7 @@ import retrofit2.http.PUT
 
 class AutoPanelApiServiceContractTest {
     @Test
-    fun `config detail uses QingLong 2_23 path query contract`() {
+    fun `config detail uses the path query parameter`() {
         val method = AutoPanelApiService::class.java.methods.single { it.name == "getConfigContent" }
 
         assertEquals(
@@ -25,7 +25,7 @@ class AutoPanelApiServiceContractTest {
     }
 
     @Test
-    fun `dashboard result detail endpoints match QingLong 2_23`() {
+    fun `dashboard detail uses separate success and failure endpoints`() {
         val successes = AutoPanelApiService::class.java.methods.single { it.name == "getDashboardSuccesses" }
         val failures = AutoPanelApiService::class.java.methods.single { it.name == "getDashboardFailures" }
 
@@ -40,7 +40,7 @@ class AutoPanelApiServiceContractTest {
     }
 
     @Test
-    fun `script save and history endpoints match QingLong 2_23`() {
+    fun `script save and history use the scripts API`() {
         val save = AutoPanelApiService::class.java.methods.single { it.name == "updateScript" }
         val history = AutoPanelApiService::class.java.methods.single { it.name == "getScriptHistory" }
         val detail = AutoPanelApiService::class.java.methods.single { it.name == "getScriptHistoryDetail" }

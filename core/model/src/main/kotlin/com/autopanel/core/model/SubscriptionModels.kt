@@ -34,7 +34,7 @@ data class SubscriptionLogChunk(
 )
 
 /**
- * 订阅（青龙 v2.23.0，主键为数字 id）
+ * 订阅（主键为数字 id）
  */
 @Serializable
 data class SubscriptionInfo(
@@ -68,7 +68,7 @@ data class SubscriptionInfo(
     val disabled: Boolean get() = isDisabled == 1
 }
 
-/** Editable subscription fields aligned with QingLong 2.23.0's subscription API. */
+/** Editable fields for the subscription API. */
 data class SubscriptionDraft(
     val id: Int? = null,
     val name: String = "",

@@ -161,7 +161,7 @@ class BackupRepositoryImplTest {
     }
 
     @Test
-    fun `health check maps real http 503 from QingLong 2_23`() = runTest {
+    fun `health check maps HTTP 503 to scheduler unavailable`() = runTest {
         coEvery { api.healthCheck() } throws HttpException(
             Response.error<ApiResponse<Unit>>(
                 503,

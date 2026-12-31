@@ -56,7 +56,7 @@ class ScriptRepositoryImplTest {
     }
 
     @Test
-    fun `create directory sends QingLong 2_23 payload and invalidates cache`() = runTest {
+    fun `create directory sends the parent path and directory name and invalidates cache`() = runTest {
         coEvery { api.createScriptDirectory(any()) } returns ApiResponse(code = 200)
 
         val result = repository.createScriptDirectory("daily", "jobs")
@@ -163,7 +163,7 @@ class ScriptRepositoryImplTest {
     }
 
     @Test
-    fun `history list and detail use 2_23 endpoints`() = runTest {
+    fun `history list and detail use the script path and selected version`() = runTest {
         val version = historyVersion()
         val list = ScriptHistoryList(listOf(version), currentHash = "current", limit = 20)
         val detail = ScriptHistoryDetail(version.copy(content = "old"), "current text", "current")

@@ -78,7 +78,7 @@ Credentials 调用 HTTP v1；禁止使用已废弃的 legacy server key 接口�
 - 每个服务器使用独立通知 Channel；锁屏默认只显示通用来源与标题，正文标为 private。
 - 点击通知只打开 AzureQL，并携带不透明 server/event ID；账户切换必须在本地已保存账户中匹配，不能根据
   FCM 文本创建账户或导航到外部 URL。
-- Android 13+ 仅在用户主动开启同步时请求通知权限；拒绝权限不影响青龙管理、备份或 MCP。
+- Android 13+ 仅在用户主动开启同步时请求通知权限。拒绝权限、Firebase 或中继不可用时，青龙管理、备份和 MCP 仍应正常工作。
 - 关闭同步或删除账户时，同时撤销中继绑定；Token 刷新后只向已配对中继提交新 Token。
 
 ## 青龙配置保护
@@ -90,7 +90,7 @@ Credentials 调用 HTTP v1；禁止使用已废弃的 legacy server key 接口�
 2. 脚本通知通过 `config.sh` 的 `WEBHOOK_*`。客户端只管理带开始/结束标记的 AzureQL 区块，保存前重新读取并
    比较内容哈希；发现并发修改必须停止。关闭时只删除自己管理的区块。
 
-## 构建与部署门禁
+## 构建与部署
 
 Android 构建从环境变量读取以下公开客户端参数；缺少任一项时 FCM 初始化保持关闭：
 
@@ -101,10 +101,7 @@ Android 构建从环境变量读取以下公开客户端参数；缺少任一项
 
 这些参数可识别 Firebase 项目但不能授权发送消息。授权发送的服务账户必须通过中继部署环境的
 `GOOGLE_APPLICATION_CREDENTIALS` 或云平台 Workload Identity 提供，永不写入 Gradle、APK、GitHub Release
-附件或仓库 Secrets 以外的构建日志。
-
-发布前必须完成：中继渗透/滥用测试、密钥撤销、Token 刷新、重复消息、离线过期、通知权限拒绝、账户删除、
-锁屏隐私、已有通知渠道不覆盖，以及 Firebase/中继不可用时不影响应用核心功能的验收。
+附件或构建日志。
 
 ## 依据
 

@@ -65,11 +65,6 @@ MCP 只负责协议适配。工具不能直接访问 Retrofit、青龙 Token、`
 - App 在 `RUNNING` 时被终止，重启后将该 Operation 标记为 `PROCESS_INTERRUPTED`，不会自动重放。
 - 同一 Agent 同时最多执行一个写 Operation；普通 MCP 请求最多四并发。
 
-## 后续工作
+## 接口边界
 
-1. 完成账户切换和十分钟自然过期的补充实机验收。
-2. 增加审计导出和更细粒度的单 Scope 权限编辑。
-3. 等待官方 Kotlin SDK 稳定支持新版 MCP Tasks 扩展，再评估与后台 Operation 的进度桥接。
-4. 为局域网模式提供 TLS 或等效安全隧道。
-
-任意 Shell、任意 HTTP、未建模删除、配置文件写入、备份恢复和凭据访问不在扩展计划内。
+任意 Shell、任意 HTTP、未建模删除、配置文件写入、备份恢复和凭据访问均不对 MCP 开放。

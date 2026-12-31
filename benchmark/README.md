@@ -1,38 +1,8 @@
 # AzureQL Macrobenchmark 与 Baseline Profile
 
-本模块固定 `docs/IMPROVEMENT_PLAN.md` 第十五轮中的启动、导航、列表、大日志、大脚本和订阅轮询场景。
-性能对比必须在同一台物理设备、相同系统与相同 `CompilationMode` 下运行；模拟器只用于编译和流程验证。
+使用同一台物理设备、相同系统与相同 `CompilationMode` 对比性能。模拟器仅用于编译和流程验证。
 
-## 当前实测状态（2026-09-03）
-
-Motorola XT2551-3（Android 16 / API 36）已完成全部当前授权场景。交互场景固定使用相同编译模式；
-CPU 数字为帧耗时 P50/P95/P99，overrun 为 P99。
-
-| 场景 | CPU P50/P95/P99 | Frame overrun P99 | 结果 |
-|---|---:|---:|---|
-| 冷启动 | OFF `385.7 ms` / ON `296.6 ms`（中位数） | — | Baseline Profile 缩短约 `23.1%` |
-| 连续切 Tab | `2.2/8.1/15.8 ms` | `3.2 ms` | 通过 |
-| 500 项任务 | `1.8/3.1/3.5 ms` | `-9.7 ms` | 通过 |
-| 大型脚本目录 | `4.6/8.3/12.6 ms` | `0.2 ms` | 通过 |
-| 1/5/20 MiB 日志 | `1.4/3.0/13.5`、`1.4/2.9/13.0`、`1.2/2.6/10.2 ms` | `5.4/1.5/7.3 ms` | 通过 |
-| 10 MiB 脚本 | `1.2/4.3/12.1 ms` | `4.7 ms` | 通过；修复前为 `175.0 ms` |
-| 50 MiB 脚本 | `1.0/2.9/10.6 ms` | `4.5 ms` | 通过 |
-| 订阅日志 60 秒 | `1.4/3.9/11.2 ms` | `-0.5 ms` | 通过 |
-
-2026-09-04 在同一 Motorola XT2551-3（Android 16 / API 36）使用当前构建复测了分段预览相关的
-`log-20` 与 `script-50` 场景。`log-20` 5 次迭代的 CPU 帧耗时 P50/P90/P95/P99 为
-`1.54/3.07/3.53/11.92 ms`，Frame overrun P99 为 `29.67 ms`；`script-50` 为
-`1.91/4.52/5.94/14.04 ms` 与 `11.20 ms`。两项 instrumentation 均通过，未出现测试失败；
-日志场景仍存在尾部超 16.7 ms 的长帧，故只判定整体交互稳定和灾难性布局尖峰未复现，不宣称完全无卡顿。
-结果与 7 个 Perfetto trace 保存在 `artifacts/macrobenchmark/recheck-20260904-gesture/`，
-该目录被 Git 忽略，不提交仓库。
-
-10 MiB 长单行脚本的 Perfetto Trace 将旧尖峰定位到 Compose 文本测量和 `StaticLayout`。分页预览关闭
-软换行、增加横向滚动，并把每页从 32768 调整为 8192 字符后，P99 overrun 约降低 `97.3%`。
-当前结果仍包含 `4.5～7.3 ms` 的小幅尾部 overrun，因此只判定灾难性尖峰已消除，不宣称完全无卡顿。
-
-1000 项任务需要创建更多服务器夹具，当前未获该扩容授权；500 项结果已满足当前版本回归基线，
-1000 项保留为容量研究，不阻断当前发布。
+## 准备测试数据
 
 运行前在 AzureQL 中保留一个已登录的测试账户，并在青龙服务器准备 500/1000 项任务、指定大小的日志和
 脚本。大型内容场景通过 instrumentation arguments 指定唯一名称：
@@ -110,11 +80,11 @@ Copy-Item benchmark/benchmark-fixtures.example.json benchmark/benchmark-fixtures
 不计时的 `setupBlock` 中；计时区间不包含“为找到夹具而滚动”的噪声。订阅必须处于运行中，否则虽然
 日志页可打开，但不会形成有效的 60 秒轮询基线。
 
-基础命令：
+只测冷启动时，指定测试类。无过滤的 `:benchmark:connectedCheck` 还可能运行 `TaskFixtureController`，在已登录的服务器上创建或删除夹具、启动订阅。
 
-```text
-gradlew :benchmark:connectedCheck
-gradlew :app:generateBaselineProfile
+```bash
+./gradlew :benchmark:connectedBenchmarkReleaseAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.autopanel.benchmark.StartupBenchmark
 ```
 
 ## 更新应用的 Release Profile
@@ -147,7 +117,8 @@ AzureQL 测试账户。选择上述配置后点击 Run；Macrobenchmark 指标�
 Android Instrumented Tests > Instrumentation arguments** 中加入上方测试数据参数，或从命令行传入：
 
 ```text
-gradlew :benchmark:connectedCheck \
+./gradlew :benchmark:connectedBenchmarkReleaseAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.autopanel.benchmark.InteractionBenchmark \
   -Pandroid.testInstrumentationRunnerArguments.azureql.benchmark.taskCount=500 \
   -Pandroid.testInstrumentationRunnerArguments.azureql.benchmark.scriptDirectory=<大型目录名> \
   -Pandroid.testInstrumentationRunnerArguments.azureql.benchmark.log1MiB=<约1MiB日志名> \
@@ -260,10 +231,4 @@ $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 
 夹具以唯一 `AZUREQL_BENCH_20260902_` 前缀创建年度定时任务，创建后批量禁用，并把精确任务 ID 写入
 应用私有文件。清理取“已记录 ID + 当前服务器前缀匹配 ID”的并集，删除后再次查询确认前缀结果为空；
-不得用模糊名称删除用户任务。当前控制器只获授权补足到 500 项；1000 项需要重新获得授权并扩展夹具目标。
-
-2026-09-02 Motorola XT2551-3 实测从 298 项补足 202 条禁用夹具，完成后清理结果为
-`total=298, deleted=202`。有效的 500 项滚动共 5 轮、1727 帧，0 帧 missed deadline；CPU 帧耗时
-P50/P90/P95/P99 为 `1.89/3.13/3.47/5.07 ms`，frame overrun P50/P90/P95/P99 为
-`-12.48/-10.33/-9.11/-6.94 ms`，最大 overrun 仍为 `-2.85 ms`。未点击“加载更多”的首轮结果无效，
-不得作为 500 项基线。
+不得用模糊名称删除用户任务。控制器仅支持补足到 500 项，扩容需要另行授权。

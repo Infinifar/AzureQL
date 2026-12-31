@@ -32,7 +32,7 @@ import org.junit.Test
 
 class LogRepositoryImplTest {
     @Test
-    fun `general log uses bounded 2_23 detail response in tail mode`() = runTest {
+    fun `general log uses a bounded detail response in tail mode`() = runTest {
         val api = mockk<AutoPanelApiService>()
         coEvery {
             api.getLogDetail("worker.log", "cron", null, 65_536, true)
@@ -96,7 +96,7 @@ class LogRepositoryImplTest {
     }
 
     @Test
-    fun `system log does not retry invalid 2_23 request`() = runTest {
+    fun `system log does not retry HTTP 400`() = runTest {
         val api = mockk<AutoPanelApiService>()
         every { api.getSystemLog("2026-09-06", "2026-09-06", 1_048_576) } returns
             systemLogCall(Response.error(400, "unsupported query".toResponseBody()))

@@ -3,6 +3,12 @@
 set -euo pipefail
 cd "$(dirname -- "$0")/.."
 
+for script in gradlew scripts/*.sh; do
+  [[ -x $script ]] || { echo "Not executable: $script" >&2; exit 1; }
+  bash -n "$script"
+done
+scripts/check-docs.sh
+
 fail() { printf 'Android test setup: %s\n' "$*" >&2; exit 1; }
 
 # Keep existing coverage even when a source directory disappears.

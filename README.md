@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/Infinifar/AzureQL/releases">下载 APK</a> ·
+  <a href="docs/USAGE.md">使用指南</a> ·
   <a href="https://github.com/Infinifar/AzureQL/issues">反馈问题</a> ·
   <a href="https://github.com/whyour/qinglong">青龙面板</a>
 </p>
@@ -59,42 +60,15 @@
 
 ## 开始使用
 
-**系统要求：Android 12（API 31）及以上。** [AzureQL 2.5.1](docs/RELEASE_NOTES_2.5.1.md) 面向 [青龙 2.25.0](https://github.com/whyour/qinglong/releases/tag/v2.25.0)。请先升级面板，旧版缺少部分调度与目录接口。
-
-1. 从 [GitHub Releases](https://github.com/Infinifar/AzureQL/releases) 下载并安装 APK。
-2. 输入面板地址与登录信息；如需 mTLS，先导入 `.p12` / `.pfx` 客户端证书，可选配置私有 CA。
-3. 按提示完成两步验证（如已启用）。登录后即可管理面板，多账户、通知与备份可在 **设置** 中配置。
-
-在 **任务管理 → ⋮ → 批量操作** 中，点按任务卡片即可多选。全选只包含已加载的任务，加载下一页后需再次全选才能包含新增任务。调度异常可在 **设置 → 服务器管理 → 调度诊断** 中查看。
-
-使用 Client ID 登录时，请按需给对应资源授予只读或完整权限。只读账户可以查阅授权范围内的数据，执行任务和发起依赖复查需要相应写权限。如果手动运行后显示“未确认”，请先核对触发记录，避免重复执行。
-
-**ML-DSA-65 双向认证**需要 TLS 终止端（例如 Nginx）支持 TLS 1.3 和 `mldsa65` 客户端签名。AzureQL 自动选择 TLS 实现。每个账户请单独导出一份带非空密码的 PKCS#12 文件，包含一张客户端证书、配对私钥和所需的证书链。ML-DSA 模式会拒绝包含多个客户端身份的文件。私有 CA 选项用于验证面板的 HTTPS 服务端证书，客户端签发 CA 的私钥应留在签发端。
-
-登录页会随历史账户切换客户端证书和私有 CA。显示“证书密码已保存”时，留空即可沿用，输入新密码可替换。更换证书文件后，请重新输入对应密码。登录页会先用新密码加载证书。加载失败时可在原输入框修改，错误密码不会覆盖已保存的密码。
-
-仅当地址为 `http://` 且已明确允许不安全 HTTP 时，配置了 ML-DSA 证书的账户才能使用明文连接。HTTP 不提供双向认证，登录凭据也会明文传输。
-
-> **MCP 安全提示**：服务默认仅监听本机；局域网模式使用明文 HTTP，仅适用于可信网络，请勿暴露到公网。写入与执行权限需按 Agent 单独授权。接入方式见 [MCP 文档](docs/AZUREQL_MCP_ARCHITECTURE.md)。
+最低要求为 Android 12 和青龙服务端 2.25.0。下载并安装 APK，输入面板地址。如需双向认证，先导入客户端证书。用账号密码或 Client ID 登录。若已启用两步验证，请输入验证码。
 
 ## 开发
 
-<details>
-<summary>源码构建与技术文档</summary>
+配置 JDK 25 和 Android SDK 37 后，在仓库根目录运行 `scripts/check.sh`。仅构建 Debug APK 可运行 `./gradlew :app:assembleDebug`。
 
-使用 Kotlin、Jetpack Compose 与 Material 3 构建。可用 Android Studio 打开项目；配置好 Android 构建环境后，也可执行：
+[开发与验证](docs/DEVELOPMENT.md) · [代码审查](REVIEW.md) · [性能测试](benchmark/README.md) · [版本说明](docs/RELEASE_NOTES_2.5.1.md)
 
-```bash
-git clone https://github.com/Infinifar/AzureQL.git
-cd AzureQL
-./gradlew :app:assembleDebug
-```
-
-**MCP**：[架构与接入](docs/AZUREQL_MCP_ARCHITECTURE.md) · [安全模型](docs/AZUREQL_MCP_SECURITY.md) · [工具契约](docs/AZUREQL_MCP_TOOL_SPEC.md) · [兼容说明](docs/MCP_COMPATIBILITY.md)
-
-**工程文档**：[性能测试](benchmark/README.md) · [改进计划](docs/IMPROVEMENT_PLAN.md) · [日常构建](docs/GITLAB_CI.md)
-
-</details>
+MCP [架构与接入](docs/AZUREQL_MCP_ARCHITECTURE.md) · [安全模型](docs/AZUREQL_MCP_SECURITY.md) · [工具契约](docs/AZUREQL_MCP_TOOL_SPEC.md) · [兼容说明](docs/MCP_COMPATIBILITY.md)
 
 ## 许可证
 

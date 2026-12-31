@@ -243,7 +243,7 @@ class TaskRepositoryImplTest {
     }
 
     @Test
-    fun `task log preserves empty 2_23 cursor metadata`() = runTest {
+    fun `task log preserves zero cursor values for empty content`() = runTest {
         coEvery { api.getTaskLogChunk(9, 128, 4096, false) } returns TaskLogResponse(
             code = 200,
             content = "",

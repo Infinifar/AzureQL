@@ -23,7 +23,7 @@ object TaskStatus {
 }
 
 /**
- * 定时任务（青龙 v2.23.0，主键为数字 id）
+ * 定时任务（主键为数字 id）
  */
 @Serializable
 data class TaskInfo(
@@ -73,7 +73,7 @@ data class TaskInfo(
     val pinned: Boolean get() = isPinned == 1
 }
 
-/** 青龙 v2.23.0 分页任务列表响应。 */
+/** 分页任务列表响应。 */
 @Serializable
 data class TaskListData(
     val data: List<TaskInfo>? = null,
