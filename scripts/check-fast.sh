@@ -1,13 +1,8 @@
 #!/usr/bin/env bash
-# Stdout is the Gradle task list consumed by check.sh. No SDK or Gradle required.
+# The read-only Android check only receives feature/ and settings.gradle.kts.
+# Keep stdout limited to the Gradle tasks consumed by check-offline.sh.
 set -euo pipefail
 cd "$(dirname -- "$0")/.."
-
-for script in gradlew scripts/*.sh; do
-  [[ -x $script ]] || { echo "Not executable: $script" >&2; exit 1; }
-  bash -n "$script"
-done
-scripts/check-docs.sh
 
 fail() { printf 'Android test setup: %s\n' "$*" >&2; exit 1; }
 

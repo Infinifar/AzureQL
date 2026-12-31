@@ -2,7 +2,7 @@
 # One task graph for local and CI builds. UI tests are compiled, not run.
 set -euo pipefail
 cd "$(dirname -- "$0")/.."
-tasks=$(scripts/check-fast.sh)
+tasks=$(scripts/check-offline.sh)
 ui_tasks=()
 while IFS= read -r task; do ui_tasks+=("$task"); done <<< "$tasks"
 ./gradlew :app:assembleDebug testDebugUnitTest lintDebug "${ui_tasks[@]}" "$@"

@@ -12,14 +12,17 @@
 
 | 目的 | 命令 |
 | --- | --- |
-| 离线检查本地文档链接、脚本和 Android 测试配置 | `scripts/check-fast.sh` |
+| 离线检查本地文档链接、脚本和 Android 测试配置 | `scripts/check-offline.sh` |
+| 仅检查 Android 测试配置并列出编译任务 | `scripts/check-fast.sh` |
 | 复现一个接口问题 | `./gradlew :core:data:testDebugUnitTest --tests '*DirectoryCheckApiTest'` |
 | 验证单个功能模块 | `./gradlew :feature:script:testDebugUnitTest` |
 | 执行与 CI 一致的检查 | `scripts/check.sh` |
 | 在隔离设备运行脚本模块的 UI 测试 | `./gradlew :feature:script:connectedDebugAndroidTest` |
 
-快速检查无需 SDK 或 Gradle，标准输出列出要编译的 Android 测试任务。新增 feature 的 `src/androidTest` 会自动纳入检查。
-完整检查先运行快速检查，再构建 Debug APK、运行 Debug 单元测试和 Lint，并编译所列 UI 测试。脚本会核对当前版本的 APK 和单测报告。资源有限时可用 `scripts/check.sh --max-workers=1`。
+两个离线入口都无需 SDK 或 Gradle。只读钩子运行的 `check-fast.sh` 只依赖 `feature/` 和 `settings.gradle.kts`，自动发现各 feature 的 `src/androidTest`。
+在完整仓库中，`check-offline.sh` 还会检查脚本和文档。两个入口的标准输出均为 Android 测试编译任务。
+
+本地和两套 CI 的 `check.sh` 先运行 `check-offline.sh`，再构建 Debug APK、运行 Debug 单元测试和 Lint，并编译所列 UI 测试。脚本会核对当前版本的 APK 和单测报告。资源有限时可用 `scripts/check.sh --max-workers=1`。
 
 - APK 位于 `app/build/outputs/apk/debug/`。在各模块的 `build/reports/tests/testDebugUnitTest/` 和 `build/reports/lint-results-debug.html` 查看结果。
 - JVM 测试沿用 JUnit、MockK 和 Turbine。HTTP 契约可用 MockWebServer 覆盖异常响应、分页和重试。UI 交互用 Compose Test Rule。
